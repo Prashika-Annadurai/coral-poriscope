@@ -90,16 +90,28 @@ const LEVEL_CONFIGS = Object.freeze({
     id: 4,
     name: "Tidal Spire",
     difficulty: "Challenging",
-    description: "Stronger cross-currents demand steadier filter precision.",
+    description: "Shifting transparent bridges require realigning polariscopes after each tide shift.",
     mechanism: {
       bridgeCount: 3,
-      polariscopeTargetsDeg: [15, 105],
-      initialAnglesDeg: [140, 40],
+      polariscopeTargetsDeg: [15, 105, 60],
+      initialAnglesDeg: [140, 40, 115],
       toleranceDeg: 6.5,
       chargeRate: 1.05,
       beamTiltMax: 0.3,
       currentTorque: 0.11,
-      requireCrystalCentered: false,
+      requireCrystalCentered: true,
+      movingBridges: true,
+      shiftInterval: 8.0,
+      shiftTargetSetsDeg: [
+        [15, 105, 60],
+        [50, 140, 20],
+        [85, 35, 130],
+      ],
+      polariscopes: [
+        { label: "NODE 01", x: 175, y: 318, baseY: 370, radius: 22, phase: 0 },
+        { label: "NODE 02", x: 500, y: 196, baseY: 356, radius: 22, phase: 0.9 },
+        { label: "NODE 03", x: 825, y: 318, baseY: 370, radius: 22, phase: 1.8 },
+      ],
     },
   },
   5: {
@@ -265,6 +277,12 @@ const level1Crystals = {
   lean: 0,
 };
 
+const bridgeShiftState = {
+  phase: 0,
+  timer: 0,
+  offsets: [],
+};
+
 function resetLevel1State() {
   const { mechanism } = getCurrentLevelConfig();
 
@@ -295,6 +313,13 @@ function resetLevel1State() {
   level1Crystals.offset = 0;
   level1Crystals.velocity = 0;
   level1Crystals.lean = 0;
+
+  bridgeShiftState.phase = 0;
+  bridgeShiftState.timer = 0;
+  bridgeShiftState.offsets = Array.from({ length: mechanism.bridgeCount }, () => ({
+    x: 0,
+    y: 0,
+  }));
 }
 
 /**
@@ -1445,21 +1470,37 @@ function drawTiltingBeamAndCrystals(context, timeSeconds) {
  * Generates bridge section rectangles for the active level's bridgeCount (2, 3, or 4).
  */
 function getActiveLevelBridges(bridgeCount) {
-  if (bridgeCount <= 2) {
-    return LEVEL1_SCENE.bridges;
+  const baseBridges =
+    bridgeCount <= 2
+      ? LEVEL1_SCENE.bridges
+      : (() => {
+          const startX = 232;
+          const endX = 768;
+          const gap = 14;
+          const totalSpan = endX - startX - gap * (bridgeCount - 1);
+          const width = totalSpan / bridgeCount;
+          return Array.from({ length: bridgeCount }, (_, i) => ({
+            x: startX + i * (width + gap),
+            y: 358,
+            width,
+            height: 22,
+            segments: bridgeCount >= 4 ? 3 : 4,
+          }));
+        })();
+
+  const { mechanism } = getCurrentLevelConfig();
+  if (!mechanism.movingBridges) {
+    return baseBridges;
   }
-  const startX = 232;
-  const endX = 768;
-  const gap = 14;
-  const totalSpan = endX - startX - gap * (bridgeCount - 1);
-  const width = totalSpan / bridgeCount;
-  return Array.from({ length: bridgeCount }, (_, i) => ({
-    x: startX + i * (width + gap),
-    y: 358,
-    width,
-    height: 22,
-    segments: bridgeCount >= 4 ? 3 : 4,
-  }));
+
+  return baseBridges.map((bridge, i) => {
+    const off = bridgeShiftState.offsets[i] || { x: 0, y: 0 };
+    return {
+      ...bridge,
+      x: bridge.x + off.x,
+      y: bridge.y + off.y,
+    };
+  });
 }
 
 /**
@@ -1503,6 +1544,9 @@ function drawLevel1ReefEnvironment(context, timeSeconds, alignment, levelConfig)
   const stabilityHint = levelConfig.mechanism.requireCrystalCentered
     ? " • Keep Crystal Stable!"
     : "";
+  const shiftHint = levelConfig.mechanism.movingBridges
+    ? ` • Bridge Shift: ${Math.max(0, levelConfig.mechanism.shiftInterval - bridgeShiftState.timer).toFixed(1)}s`
+    : "";
   const nodeSwitchHint =
     getActivePolariscopes().length >= 4
       ? "1-4/Tab Switch"
@@ -1510,7 +1554,7 @@ function drawLevel1ReefEnvironment(context, timeSeconds, alignment, levelConfig)
         ? "1-3/Tab Switch"
         : "1/2 Switch";
   context.fillText(
-    `Drag/Scroll Filter or Beam • A/D Rotate • ${nodeSwitchHint} • W/S or ↑/↓ Tilt Beam${stabilityHint}`,
+    `Drag/Scroll Filter or Beam • A/D Rotate • ${nodeSwitchHint} • W/S or ↑/↓ Tilt Beam${stabilityHint}${shiftHint}`,
     CANVAS_WIDTH * 0.5,
     476
   );
@@ -1698,7 +1742,59 @@ function updateLevel1Filters(dt, timeSeconds) {
   }
 
   updateTiltingBeamAndCrystals(dt, timeSeconds);
+  updateBridgeShifts(dt);
   updateLevel1Progress(dt);
+}
+
+/**
+ * Periodically shifts moving bridge positions and updates required polariscope targets.
+ */
+function updateBridgeShifts(dt) {
+  const { mechanism } = getCurrentLevelConfig();
+  if (!mechanism.movingBridges || !mechanism.shiftTargetSetsDeg) {
+    return;
+  }
+
+  bridgeShiftState.timer += dt;
+  if (bridgeShiftState.timer >= mechanism.shiftInterval) {
+    bridgeShiftState.timer = 0;
+    bridgeShiftState.phase =
+      (bridgeShiftState.phase + 1) % mechanism.shiftTargetSetsDeg.length;
+
+    const nextTargets = mechanism.shiftTargetSetsDeg[bridgeShiftState.phase];
+    nextTargets.forEach((deg, index) => {
+      if (level1Filters[index]) {
+        level1Filters[index].requiredDeg = deg;
+        level1Filters[index].requiredAngle = (deg * Math.PI) / 180;
+      }
+    });
+  }
+
+  const targetLayouts = [
+    [
+      { x: 0, y: 0 },
+      { x: 0, y: 0 },
+      { x: 0, y: 0 },
+    ],
+    [
+      { x: -10, y: -16 },
+      { x: 0, y: 14 },
+      { x: 10, y: -16 },
+    ],
+    [
+      { x: 10, y: 16 },
+      { x: 0, y: -14 },
+      { x: -10, y: 16 },
+    ],
+  ];
+
+  const desired = targetLayouts[bridgeShiftState.phase % targetLayouts.length];
+  const ease = 1 - Math.exp(-5.5 * dt);
+  bridgeShiftState.offsets.forEach((off, i) => {
+    const target = desired[i] || { x: 0, y: 0 };
+    off.x += (target.x - off.x) * ease;
+    off.y += (target.y - off.y) * ease;
+  });
 }
 
 /**
