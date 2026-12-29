@@ -255,6 +255,7 @@ const gameState = {
   hoveredButtonId: null,
   failureReason: "",
   tutorialCompleted: false,
+  isPaused: false,
 };
 
 function getCurrentLevelConfig() {
@@ -738,6 +739,7 @@ function transitionToState(nextState, options = {}) {
   gameState.transitionAlpha = 1;
   gameState.screenAnimTime = 0;
   gameState.hoveredButtonId = null;
+  gameState.isPaused = false;
   level1Input.hoveredFilterIndex = null;
   level1Input.draggingFilterIndex = null;
   level1Input.hoveredBeam = false;
@@ -844,52 +846,103 @@ function traceRoundedRect(context, x, y, width, height, radius) {
   context.closePath();
 }
 
+function togglePause() {
+  if (gameState.current !== GAME_STATES.PLAYING) return;
+  gameState.isPaused = !gameState.isPaused;
+  gameState.hoveredButtonId = null;
+  level1Input.keysDown.clear();
+  level1Input.draggingFilterIndex = null;
+  level1Input.draggingBeam = false;
+  canvas.style.cursor = "default";
+}
+
+function restartCurrentLevel() {
+  transitionToState(GAME_STATES.PLAYING, {
+    levelId: gameState.selectedLevelId,
+    force: true,
+  });
+}
+
 /**
  * Returns interactive canvas buttons for the active non-MENU state.
  */
 function getActiveCanvasButtons() {
   switch (gameState.current) {
     case GAME_STATES.PLAYING:
+      if (gameState.isPaused) {
+        return [
+          {
+            id: "resumeGame",
+            label: "Resume (P)",
+            x: 214,
+            y: 385,
+            width: 180,
+            height: 46,
+            primary: true,
+            onClick: () => togglePause(),
+          },
+          {
+            id: "restartGame",
+            label: "Restart (R)",
+            x: 410,
+            y: 385,
+            width: 180,
+            height: 46,
+            primary: false,
+            onClick: () => restartCurrentLevel(),
+          },
+          {
+            id: "toMenu",
+            label: "Main Menu (M)",
+            x: 606,
+            y: 385,
+            width: 180,
+            height: 46,
+            primary: false,
+            onClick: () => transitionToState(GAME_STATES.MENU),
+          },
+        ];
+      }
       return [
         {
-          id: "toLevelComplete",
-          label: "Complete Level (C)",
-          x: 118,
-          y: 500,
-          width: 180,
-          height: 44,
-          primary: true,
-          onClick: () => transitionToState(GAME_STATES.LEVEL_COMPLETE),
+          id: "pauseGame",
+          label: "Pause (P)",
+          x: 135,
+          y: 504,
+          width: 155,
+          height: 42,
+          primary: false,
+          onClick: () => togglePause(),
         },
         {
-          id: "toGame",
-          label: "Game Screen (G)",
-          x: 314,
-          y: 500,
-          width: 170,
-          height: 44,
+          id: "restartGame",
+          label: "Restart (R)",
+          x: 306,
+          y: 504,
+          width: 165,
+          height: 42,
           primary: false,
-          onClick: () => transitionToState(GAME_STATES.GAME),
-        },
-        {
-          id: "toMenu",
-          label: "Main Menu (Esc)",
-          x: 500,
-          y: 500,
-          width: 176,
-          height: 44,
-          primary: false,
-          onClick: () => transitionToState(GAME_STATES.MENU),
+          onClick: () => restartCurrentLevel(),
         },
         {
           id: "toggleSound",
           label: ambientAudio.enabled ? "Sound: On (V)" : "Sound: Off (V)",
-          x: 692,
-          y: 500,
-          width: 190,
-          height: 44,
+          x: 487,
+          y: 504,
+          width: 185,
+          height: 42,
           primary: false,
           onClick: () => toggleAmbientMusic(),
+        },
+        {
+          id: "toMenu",
+          label: "Main Menu (Esc)",
+          x: 688,
+          y: 504,
+          width: 177,
+          height: 42,
+          primary: false,
+          onClick: () => transitionToState(GAME_STATES.MENU),
         },
       ];
 
@@ -1983,7 +2036,7 @@ function drawContextualHintBanner(context, hint) {
   const pillWidth = Math.min(CANVAS_WIDTH - 48, textWidth + 34);
   const pillHeight = 28;
   const pillX = (CANVAS_WIDTH - pillWidth) * 0.5;
-  const pillY = 64;
+  const pillY = 74;
 
   traceRoundedRect(context, pillX, pillY, pillWidth, pillHeight, 14);
   context.fillStyle = "rgba(4, 18, 38, 0.72)";
@@ -2197,6 +2250,23 @@ function getCrystalStabilityRatio() {
   return Math.max(0, 1 - Math.min(1, Math.abs(level1Crystals.offset) / maxOffset));
 }
 
+function getLevelObjectiveText(levelConfig) {
+  const { mechanism } = levelConfig;
+  const nodeCount = getActivePolariscopes().length;
+  const bridgeCount = mechanism.bridgeCount;
+
+  if (mechanism.movingBridges) {
+    return `OBJECTIVE: Align ${nodeCount} polariscopes after each shift & charge ${bridgeCount} bridges`;
+  }
+  if (mechanism.bridgeRequiredNodes) {
+    return `OBJECTIVE: Coordinate ${nodeCount} nodes for each bridge & keep crystal balanced`;
+  }
+  if (mechanism.requireCrystalCentered) {
+    return `OBJECTIVE: Align all ${nodeCount} polariscopes, charge ${bridgeCount} bridges & keep crystal balanced`;
+  }
+  return `OBJECTIVE: Align all ${nodeCount} polariscopes to charge ${bridgeCount} bridges`;
+}
+
 /**
  * Renders the PLAYING state canvas screen.
  */
@@ -2232,39 +2302,40 @@ function renderPlayingScreen(context, timeSeconds) {
   const levelAlignment = getLevel1AlignmentState();
   drawLevel1ReefEnvironment(context, timeSeconds, levelAlignment, levelConfig);
 
-  // Top HUD bar
+  // Polished 2-row Top HUD bar
   context.save();
-  context.fillStyle = "rgba(4, 18, 38, 0.72)";
-  context.fillRect(0, 0, CANVAS_WIDTH, 52);
-  context.strokeStyle = "rgba(36, 230, 255, 0.22)";
+  context.fillStyle = "rgba(4, 18, 38, 0.8)";
+  context.fillRect(0, 0, CANVAS_WIDTH, 64);
+  context.strokeStyle = "rgba(36, 230, 255, 0.25)";
   context.beginPath();
-  context.moveTo(0, 52);
-  context.lineTo(CANVAS_WIDTH, 52);
+  context.moveTo(0, 64);
+  context.lineTo(CANVAS_WIDTH, 64);
   context.stroke();
 
+  // Row 1: Level Number, Progress Bar, Crystal Stability, Alignment & Difficulty
   context.font = "600 12px 'Segoe UI', system-ui, sans-serif";
   context.fillStyle = "#24e6ff";
   context.textAlign = "left";
   context.textBaseline = "middle";
   context.fillText(
-    `L${String(levelConfig.id).padStart(2, "0")}: ${levelConfig.name.toUpperCase()}`,
+    `LEVEL ${String(levelConfig.id).padStart(2, "0")}/${String(TOTAL_LEVELS).padStart(2, "0")} — ${levelConfig.name.toUpperCase()}`,
     18,
-    26
+    20
   );
 
   const requiredBridges = levelConfig.mechanism.bridgeCount;
-  const barWidth = 96;
+  const barWidth = 104;
   const barHeight = 8;
-  const barX = 278;
-  const barY = 22;
+  const barX = 342;
+  const barY = 16;
 
   context.textAlign = "right";
   context.fillStyle =
     level1Progress.completedCount === requiredBridges ? "#9effeb" : "#d9f6ff";
   context.fillText(
-    `BRIDGES: ${level1Progress.completedCount}/${requiredBridges}`,
+    `PROGRESS: ${level1Progress.completedCount}/${requiredBridges}`,
     barX - 10,
-    26
+    20
   );
 
   traceRoundedRect(context, barX, barY, barWidth, barHeight, 4);
@@ -2284,16 +2355,16 @@ function renderPlayingScreen(context, timeSeconds) {
     context.shadowBlur = 0;
   }
 
-  // Crystal Stability Meter
   const stability = getCrystalStabilityRatio();
-  const stabBarX = 482;
-  const stabBarWidth = 96;
+  const stabilityPct = Math.round(stability * 100);
+  const stabBarX = 566;
+  const stabBarWidth = 100;
   const stabColor =
     stability < 0.28 ? "#ff5e6c" : stability < 0.6 ? "#ffd166" : "#9effeb";
 
   context.textAlign = "right";
   context.fillStyle = stabColor;
-  context.fillText("STABILITY", stabBarX - 10, 26);
+  context.fillText(`STABILITY: ${stabilityPct}%`, stabBarX - 10, 20);
 
   traceRoundedRect(context, stabBarX, barY, stabBarWidth, barHeight, 4);
   context.fillStyle = "rgba(36, 230, 255, 0.12)";
@@ -2315,17 +2386,41 @@ function renderPlayingScreen(context, timeSeconds) {
   context.textAlign = "left";
   context.fillStyle = levelAlignment.bothAligned
     ? "#9effeb"
-    : "rgba(176, 204, 232, 0.75)";
+    : "rgba(176, 204, 232, 0.78)";
   context.fillText(
     levelAlignment.bothAligned ? "ALIGNED" : "UNALIGNED",
     stabBarX + stabBarWidth + 16,
-    26
+    20
   );
 
   context.textAlign = "right";
   context.fillStyle = "rgba(217, 246, 255, 0.85)";
-  context.fillText(levelConfig.difficulty.toUpperCase(), CANVAS_WIDTH - 18, 26);
+  context.fillText(levelConfig.difficulty.toUpperCase(), CANVAS_WIDTH - 18, 20);
+
+  // Row 2: Objective & Quick Shortcuts
+  context.font = "500 11.5px 'Segoe UI', system-ui, sans-serif";
+  context.textAlign = "left";
+  context.fillStyle = "rgba(196, 238, 255, 0.88)";
+  context.fillText(getLevelObjectiveText(levelConfig), 18, 46);
+
+  context.textAlign = "right";
+  context.fillStyle = "rgba(160, 212, 242, 0.72)";
+  context.fillText("P: Pause • R: Restart • V: Sound", CANVAS_WIDTH - 18, 46);
   context.restore();
+
+  if (gameState.isPaused) {
+    context.save();
+    context.fillStyle = "rgba(2, 8, 20, 0.72)";
+    context.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+    context.restore();
+
+    drawCanvasCard(context, {
+      kicker: `LEVEL ${String(levelConfig.id).padStart(2, "0")} • ${levelConfig.name.toUpperCase()}`,
+      title: "PAUSED",
+      subtitle: "Expedition suspended. Resume, restart, or return to menu.",
+      accentColor: "#24e6ff",
+    });
+  }
 
   drawCanvasButtons(context, getActiveCanvasButtons());
   drawCollisionVfx(context, 0.016);
@@ -2575,7 +2670,7 @@ function renderGameScreen(context, timeSeconds) {
  * Updates polariscope filter target angles from keyboard input and smoothly eases rotation.
  */
 function updateLevel1Filters(dt, timeSeconds) {
-  if (gameState.current !== GAME_STATES.PLAYING) {
+  if (gameState.current !== GAME_STATES.PLAYING || gameState.isPaused) {
     return;
   }
 
@@ -3018,7 +3113,7 @@ function initGameUI() {
   });
 
   canvas.addEventListener("mousedown", (event) => {
-    if (gameState.current !== GAME_STATES.PLAYING) {
+    if (gameState.current !== GAME_STATES.PLAYING || gameState.isPaused) {
       return;
     }
     const point = getCanvasPoint(event);
@@ -3071,9 +3166,10 @@ function initGameUI() {
       return;
     }
 
-    const filterIndex = findPolariscopeAtPoint(point);
+    const filterIndex = gameState.isPaused ? -1 : findPolariscopeAtPoint(point);
     level1Input.hoveredFilterIndex = filterIndex !== -1 ? filterIndex : null;
-    level1Input.hoveredBeam = filterIndex === -1 && isPointOnTiltingBeam(point);
+    level1Input.hoveredBeam =
+      !gameState.isPaused && filterIndex === -1 && isPointOnTiltingBeam(point);
 
     const hit = findButtonAtPoint(point);
     gameState.hoveredButtonId = hit ? hit.id : null;
@@ -3114,7 +3210,7 @@ function initGameUI() {
   canvas.addEventListener(
     "wheel",
     (event) => {
-      if (gameState.current !== GAME_STATES.PLAYING) {
+      if (gameState.current !== GAME_STATES.PLAYING || gameState.isPaused) {
         return;
       }
       event.preventDefault();
@@ -3175,6 +3271,21 @@ function initGameUI() {
     }
 
     if (gameState.current === GAME_STATES.PLAYING) {
+      if (key === "p") {
+        togglePause();
+        return;
+      }
+      if (key === "r") {
+        restartCurrentLevel();
+        return;
+      }
+      if (gameState.isPaused) {
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          togglePause();
+        }
+        return;
+      }
       if (/^[1-6]$/.test(key)) {
         const idx = Number(key) - 1;
         if (idx < getActivePolariscopes().length) {
