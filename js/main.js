@@ -252,6 +252,7 @@ const gameState = {
   completedLevels: new Set(),
   transitionAlpha: 0,
   hoveredButtonId: null,
+  failureReason: "",
 };
 
 function getCurrentLevelConfig() {
@@ -546,7 +547,10 @@ function transitionToState(nextState, options = {}) {
   }
 
   if (nextState === GAME_STATES.PLAYING) {
+    gameState.failureReason = "";
     resetLevel1State();
+  } else if (nextState === GAME_STATES.MENU) {
+    gameState.failureReason = "";
   }
 
   if (nextState === GAME_STATES.LEVEL_COMPLETE) {
@@ -1809,11 +1813,14 @@ function renderGameScreen(context, timeSeconds) {
   drawOceanBackdrop(context);
   drawAmbientMotes(context, timeSeconds);
 
+  const hasFailure = Boolean(gameState.failureReason);
   drawCanvasCard(context, {
     kicker: `EXPEDITION STATUS • ${gameState.selectedLevel.toUpperCase()}`,
-    title: "GAME",
-    subtitle: "Current expedition concluded. Return or dive again.",
-    accentColor: "#4a9eff",
+    title: hasFailure ? "GAME OVER" : "GAME",
+    subtitle:
+      gameState.failureReason ||
+      "Current expedition concluded. Return or dive again.",
+    accentColor: hasFailure ? "#ff6b78" : "#4a9eff",
   });
 
   drawCanvasButtons(context, getActiveCanvasButtons());
@@ -1860,7 +1867,57 @@ function updateLevel1Filters(dt, timeSeconds) {
 
   updateTiltingBeamAndCrystals(dt, timeSeconds);
   updateBridgeShifts(dt);
+  if (checkLevelCollisions()) {
+    return;
+  }
   updateLevel1Progress(dt);
+}
+
+function getCrystalWorldBounds() {
+  const localX = level1Crystals.offset;
+  const localY = -(LEVEL1_BEAM.thickness * 0.5 + 14);
+  const cos = Math.cos(level1Beam.angle);
+  const sin = Math.sin(level1Beam.angle);
+  return {
+    x: LEVEL1_BEAM.pivotX + localX * cos - localY * sin,
+    y: LEVEL1_BEAM.pivotY + localX * sin + localY * cos,
+    radius: 14,
+  };
+}
+
+function circleIntersectsRect(cx, cy, radius, rect) {
+  const closestX = Math.max(rect.x, Math.min(cx, rect.x + rect.width));
+  const closestY = Math.max(rect.y, Math.min(cy, rect.y + rect.height));
+  const dx = cx - closestX;
+  const dy = cy - closestY;
+  return dx * dx + dy * dy <= radius * radius;
+}
+
+function triggerLevelFailure(reason) {
+  gameState.failureReason = reason;
+  transitionToState(GAME_STATES.GAME, { force: true });
+}
+
+/**
+ * Checks collisions between the crystal payload, beam boundaries, and tide barriers
+ * consistently across all 8 levels.
+ */
+function checkLevelCollisions() {
+  const fallThreshold = LEVEL1_BEAM.halfLength - 8;
+  if (Math.abs(level1Crystals.offset) > fallThreshold) {
+    triggerLevelFailure("The fragile crystal payload slipped off the tilting beam.");
+    return true;
+  }
+
+  const crystal = getCrystalWorldBounds();
+  for (const barrier of activeTideBarriers) {
+    if (circleIntersectsRect(crystal.x, crystal.y, crystal.radius, barrier)) {
+      triggerLevelFailure("The crystal payload struck a calcifying tide barrier.");
+      return true;
+    }
+  }
+
+  return false;
 }
 
 /**
@@ -1956,15 +2013,6 @@ function updateTiltingBeamAndCrystals(dt, timeSeconds) {
   level1Crystals.velocity =
     (level1Crystals.velocity + slopeAccel * dt) * Math.exp(-crystalDrag * dt);
   level1Crystals.offset += level1Crystals.velocity * dt;
-
-  const maxOffset = LEVEL1_BEAM.halfLength - LEVEL1_BEAM.crystalMargin;
-  if (level1Crystals.offset > maxOffset) {
-    level1Crystals.offset = maxOffset;
-    level1Crystals.velocity *= -0.35;
-  } else if (level1Crystals.offset < -maxOffset) {
-    level1Crystals.offset = -maxOffset;
-    level1Crystals.velocity *= -0.35;
-  }
 
   // Subtle rocking lean in response to beam tilt and sliding inertia
   const targetLean =
