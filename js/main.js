@@ -66,17 +66,24 @@ const LEVEL_CONFIGS = Object.freeze({
   3: {
     id: 3,
     name: "Biolume Arch",
-    difficulty: "Moderate",
-    description: "Three crystal bridge spans link the glowing reef arches.",
+    difficulty: "Challenging",
+    description: "4 interconnected polariscopes reveal hidden stress lines across 3 bridges.",
     mechanism: {
       bridgeCount: 3,
-      polariscopeTargetsDeg: [60, 150],
-      initialAnglesDeg: [15, 95],
+      polariscopeTargetsDeg: [25, 70, 115, 160],
+      initialAnglesDeg: [100, 15, 165, 55],
       toleranceDeg: 7,
-      chargeRate: 1.15,
+      chargeRate: 1.1,
       beamTiltMax: 0.29,
-      currentTorque: 0.08,
-      requireCrystalCentered: false,
+      currentTorque: 0.09,
+      requireCrystalCentered: true,
+      revealHiddenStressLines: true,
+      polariscopes: [
+        { label: "NODE 01", x: 155, y: 318, baseY: 370, radius: 21, phase: 0 },
+        { label: "NODE 02", x: 300, y: 202, baseY: 358, radius: 21, phase: 0.7 },
+        { label: "NODE 03", x: 700, y: 202, baseY: 358, radius: 21, phase: 1.4 },
+        { label: "NODE 04", x: 845, y: 318, baseY: 370, radius: 21, phase: 2.1 },
+      ],
     },
   },
   4: {
@@ -1085,11 +1092,16 @@ function drawPolariscopeNode(context, node, index, isAligned, isBlocked) {
   // Glowing inner crystal core + label + angle/target readout
   const degrees = Math.round(((filter.angle * 180) / Math.PI) % 360);
   const normalizedDeg = ((degrees % 360) + 360) % 360;
+  const compact = getActivePolariscopes().length >= 4;
   const statusSuffix = isBlocked
     ? "BLOCKED"
     : isAligned
-      ? "ALIGNED"
-      : `TARGET ${filter.requiredDeg}°`;
+      ? compact
+        ? "✓"
+        : "ALIGNED"
+      : compact
+        ? `→ ${filter.requiredDeg}°`
+        : `TARGET ${filter.requiredDeg}°`;
 
   context.save();
   context.beginPath();
@@ -1113,12 +1125,73 @@ function drawPolariscopeNode(context, node, index, isAligned, isBlocked) {
         : "rgba(217, 246, 255, 0.85)";
   context.font = "600 11px 'Segoe UI', system-ui, sans-serif";
   context.textAlign = "center";
-  context.fillText(
-    `${node.label} • ${normalizedDeg}° (${statusSuffix})`,
-    node.x,
-    node.y - node.radius - 16
-  );
+  const labelText = compact
+    ? `${node.label} • ${normalizedDeg}° ${statusSuffix}`
+    : `${node.label} • ${normalizedDeg}° (${statusSuffix})`;
+  context.fillText(labelText, node.x, node.y - node.radius - 16);
   context.restore();
+}
+
+/**
+ * Draws optical interconnections between polariscope nodes and reveals hidden
+ * stress lines when paired/multiple filters are aligned.
+ */
+function drawInterconnectedNetwork(context, timeSeconds, alignment, levelConfig) {
+  if (!levelConfig.mechanism.revealHiddenStressLines) return;
+
+  const nodes = getActivePolariscopes();
+  if (nodes.length < 4) return;
+
+  const leftPairAligned = alignment.nodeAligned[0] && alignment.nodeAligned[1];
+  const rightPairAligned = alignment.nodeAligned[2] && alignment.nodeAligned[3];
+  const centerPairAligned = alignment.nodeAligned[1] && alignment.nodeAligned[2];
+
+  const links = [
+    { from: nodes[0], to: nodes[1], revealed: leftPairAligned },
+    { from: nodes[1], to: nodes[2], revealed: centerPairAligned },
+    { from: nodes[2], to: nodes[3], revealed: rightPairAligned },
+  ];
+
+  for (const link of links) {
+    context.save();
+    context.beginPath();
+    if (!link.revealed) {
+      // Hidden conduit outline until paired filters align
+      context.setLineDash([6, 8]);
+      context.moveTo(link.from.x, link.from.y);
+      context.lineTo(link.to.x, link.to.y);
+      context.strokeStyle = "rgba(96, 152, 206, 0.24)";
+      context.lineWidth = 1.2;
+      context.stroke();
+      context.setLineDash([]);
+    } else {
+      // Revealed glowing hidden stress-line wave
+      const dx = link.to.x - link.from.x;
+      const dy = link.to.y - link.from.y;
+      const len = Math.hypot(dx, dy);
+      const nx = -dy / len;
+      const ny = dx / len;
+      const steps = 24;
+
+      for (let i = 0; i <= steps; i += 1) {
+        const t = i / steps;
+        const wave = Math.sin(t * Math.PI * 3 + timeSeconds * 3.2) * 5;
+        const px = link.from.x + dx * t + nx * wave;
+        const py = link.from.y + dy * t + ny * wave;
+        if (i === 0) {
+          context.moveTo(px, py);
+        } else {
+          context.lineTo(px, py);
+        }
+      }
+      context.strokeStyle = "rgba(110, 242, 255, 0.9)";
+      context.lineWidth = 2.2;
+      context.shadowColor = "#24e6ff";
+      context.shadowBlur = 16;
+      context.stroke();
+    }
+    context.restore();
+  }
 }
 
 /**
@@ -1409,6 +1482,7 @@ function drawLevel1ReefEnvironment(context, timeSeconds, alignment, levelConfig)
     alignment.bothAligned ||
       level1Progress.completedCount === levelConfig.mechanism.bridgeCount
   );
+  drawInterconnectedNetwork(context, timeSeconds, alignment, levelConfig);
   drawTiltingBeamAndCrystals(context, timeSeconds);
   getActivePolariscopes().forEach((node, index) => {
     drawPolariscopeNode(
@@ -1429,8 +1503,14 @@ function drawLevel1ReefEnvironment(context, timeSeconds, alignment, levelConfig)
   const stabilityHint = levelConfig.mechanism.requireCrystalCentered
     ? " • Keep Crystal Stable!"
     : "";
+  const nodeSwitchHint =
+    getActivePolariscopes().length >= 4
+      ? "1-4/Tab Switch"
+      : getActivePolariscopes().length === 3
+        ? "1-3/Tab Switch"
+        : "1/2 Switch";
   context.fillText(
-    `Drag/Scroll Filter or Beam • A/D Rotate • 1/2 Switch • W/S or ↑/↓ Tilt Beam${stabilityHint}`,
+    `Drag/Scroll Filter or Beam • A/D Rotate • ${nodeSwitchHint} • W/S or ↑/↓ Tilt Beam${stabilityHint}`,
     CANVAS_WIDTH * 0.5,
     476
   );
@@ -2016,7 +2096,7 @@ function initGameUI() {
     }
 
     if (gameState.current === GAME_STATES.PLAYING) {
-      if (key === "1" || key === "2" || key === "3") {
+      if (key === "1" || key === "2" || key === "3" || key === "4") {
         const idx = Number(key) - 1;
         if (idx < getActivePolariscopes().length) {
           level1Input.selectedFilterIndex = idx;
