@@ -212,16 +212,33 @@ const LEVEL_CONFIGS = Object.freeze({
     id: 8,
     name: "Atoll Heart",
     difficulty: "Abyssal",
-    description: "Final gauntlet: four spans, tight optics, and fierce currents.",
+    description: "Final gauntlet: 6 polariscopes, rapid tide barriers & full bridge alignment.",
     mechanism: {
       bridgeCount: 4,
-      polariscopeTargetsDeg: [10, 100],
-      initialAnglesDeg: [125, 45],
-      toleranceDeg: 4.5,
-      chargeRate: 0.85,
-      beamTiltMax: 0.34,
+      polariscopeTargetsDeg: [20, 75, 130, 50, 105, 160],
+      initialAnglesDeg: [130, 25, 65, 155, 20, 85],
+      toleranceDeg: 5,
+      chargeRate: 0.9,
+      beamTiltMax: 0.36,
+      beamTiltSpeed: 1.3,
       currentTorque: 0.22,
+      crystalSlideGravity: 620,
+      crystalDrag: 2.2,
+      stabilityThreshold: 0.62,
       requireCrystalCentered: true,
+      revealHiddenStressLines: true,
+      polariscopes: [
+        { label: "N1", x: 115, y: 318, baseY: 370, radius: 19, phase: 0 },
+        { label: "N2", x: 235, y: 190, baseY: 358, radius: 19, phase: 0.5 },
+        { label: "N3", x: 355, y: 270, baseY: 358, radius: 19, phase: 1.0 },
+        { label: "N4", x: 645, y: 270, baseY: 358, radius: 19, phase: 1.5 },
+        { label: "N5", x: 765, y: 190, baseY: 358, radius: 19, phase: 2.0 },
+        { label: "N6", x: 885, y: 318, baseY: 370, radius: 19, phase: 2.5 },
+      ],
+      tideBarriers: [
+        { centerX: 235, rangeX: 115, y: 286, width: 46, height: 118, speed: 1.55, phase: 0 },
+        { centerX: 765, rangeX: 115, y: 286, width: 46, height: 118, speed: 1.45, phase: Math.PI * 0.55 },
+      ],
     },
   },
 });
@@ -1770,10 +1787,15 @@ function renderLevelCompleteScreen(context, timeSeconds) {
   drawOceanBackdrop(context);
   drawAmbientMotes(context, timeSeconds);
 
+  const isFinale = gameState.selectedLevelId === TOTAL_LEVELS;
   drawCanvasCard(context, {
-    kicker: `SECTOR CLEARED • ${gameState.selectedLevel.toUpperCase()}`,
-    title: "LEVEL-COMPLETE",
-    subtitle: "You navigated the bioluminescent reef current.",
+    kicker: isFinale
+      ? "FINAL SECTOR MASTERED • ATOLL HEART"
+      : `SECTOR CLEARED • ${gameState.selectedLevel.toUpperCase()}`,
+    title: isFinale ? "EXPEDITION COMPLETE" : "LEVEL-COMPLETE",
+    subtitle: isFinale
+      ? "All 8 reef sectors aligned and the Atoll Heart shines."
+      : "You navigated the bioluminescent reef current.",
     accentColor: "#24e6ff",
   });
 
