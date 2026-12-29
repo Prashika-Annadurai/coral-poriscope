@@ -71,31 +71,100 @@
           </button>
         </div>
 
-        <!-- How to Play Sub-panel -->
-        <div id="howToPlayPanel" class="sub-panel" hidden>
+        <!-- How to Play Tutorial Sub-panel -->
+        <div id="howToPlayPanel" class="sub-panel sub-panel--tutorial" hidden>
           <div class="sub-panel__header">
             <h3 class="sub-panel__title">How to Play</h3>
-            <p class="sub-panel__desc">Expedition briefing</p>
+            <p id="tutorialSubtitle" class="sub-panel__desc">
+              Master the polariscope reef before your first dive
+            </p>
           </div>
 
-          <ul class="guide-list">
-            <li class="guide-item">
-              <span class="guide-item__badge">Move</span>
-              <span>Guide your vessel smoothly through bioluminescent reef currents.</span>
-            </li>
-            <li class="guide-item">
-              <span class="guide-item__badge">Currents</span>
-              <span>Ride glowing cyan streams to conserve energy and gain momentum.</span>
-            </li>
-            <li class="guide-item">
-              <span class="guide-item__badge">Explore</span>
-              <span>Discover hidden coral sanctuaries across deeper ocean sectors.</span>
-            </li>
-          </ul>
+          <div class="tutorial-grid">
+            <article class="tutorial-card">
+              <div class="tutorial-demo" aria-hidden="true">
+                <div class="demo-ring"></div>
+                <div class="demo-core"></div>
+              </div>
+              <div class="tutorial-card__body">
+                <h4 class="tutorial-card__title">1. Filter Rotation</h4>
+                <p class="tutorial-card__text">
+                  Drag or scroll on a polariscope node—or use <kbd>A</kbd>/<kbd>D</kbd>
+                  (<kbd>←</kbd>/<kbd>→</kbd>)—to rotate its filter. Press <kbd>1</kbd>–<kbd>6</kbd>
+                  or <kbd>Tab</kbd> to switch nodes.
+                </p>
+              </div>
+            </article>
 
-          <button class="menu-btn menu-btn--back" type="button" data-back>
-            <span class="menu-btn__label">Back to Menu</span>
-          </button>
+            <article class="tutorial-card">
+              <div class="tutorial-demo" aria-hidden="true">
+                <div class="demo-bridge">
+                  <div class="demo-stress-line"></div>
+                </div>
+              </div>
+              <div class="tutorial-card__body">
+                <h4 class="tutorial-card__title">2. Stress-Line Alignment</h4>
+                <p class="tutorial-card__text">
+                  Match each node's target angle to highlight the glowing bridge stress
+                  lines. Charge all required bridge sections to clear the level.
+                </p>
+              </div>
+            </article>
+
+            <article class="tutorial-card">
+              <div class="tutorial-demo" aria-hidden="true">
+                <div class="demo-beam">
+                  <div class="demo-crystal"></div>
+                </div>
+              </div>
+              <div class="tutorial-card__body">
+                <h4 class="tutorial-card__title">3. Crystal Balancing</h4>
+                <p class="tutorial-card__text">
+                  Tilt the balance beam with <kbd>W</kbd>/<kbd>S</kbd> (<kbd>↑</kbd>/<kbd>↓</kbd>)
+                  or drag it with your mouse to keep the fragile crystal centered.
+                </p>
+              </div>
+            </article>
+
+            <article class="tutorial-card">
+              <div class="tutorial-demo" aria-hidden="true">
+                <div class="demo-barrier-track">
+                  <div class="demo-barrier-node"></div>
+                  <div class="demo-barrier"></div>
+                </div>
+              </div>
+              <div class="tutorial-card__body">
+                <h4 class="tutorial-card__title">4. Tide Barriers</h4>
+                <p class="tutorial-card__text">
+                  Moving calcifying barriers temporarily lock nodes and block bridge
+                  charging. Time your adjustments and avoid crystal collisions!
+                </p>
+              </div>
+            </article>
+          </div>
+
+          <div class="controls-strip">
+            <span class="controls-strip__item"><kbd>A</kbd><kbd>D</kbd> Rotate</span>
+            <span class="controls-strip__item"><kbd>W</kbd><kbd>S</kbd> Tilt Beam</span>
+            <span class="controls-strip__item"><kbd>Mouse</kbd> Drag / Scroll</span>
+            <button id="btnMusicToggle" class="music-pill" type="button">
+              Music: Off
+            </button>
+          </div>
+
+          <div class="tutorial-actions">
+            <button id="btnStartLevel1" class="menu-btn menu-btn--primary tutorial-btn" type="button">
+              <span class="menu-btn__glow" aria-hidden="true"></span>
+              <span class="menu-btn__label">Start Level 01</span>
+            </button>
+            <button id="btnSkipTutorial" class="menu-btn tutorial-btn" type="button" hidden>
+              <span class="menu-btn__glow" aria-hidden="true"></span>
+              <span class="menu-btn__label">Skip Tutorial</span>
+            </button>
+            <button id="btnTutorialBack" class="menu-btn tutorial-btn" type="button" data-back>
+              <span class="menu-btn__label">Back to Menu</span>
+            </button>
+          </div>
         </div>
       </section>
     </div>

@@ -254,6 +254,7 @@ const gameState = {
   screenAnimTime: 0,
   hoveredButtonId: null,
   failureReason: "",
+  tutorialCompleted: false,
 };
 
 function getCurrentLevelConfig() {
@@ -472,7 +473,7 @@ function renderLevelGrid() {
 
     card.addEventListener("click", () => {
       if (!isLevelUnlocked(config.id)) return;
-      transitionToState(GAME_STATES.PLAYING, { levelId: config.id });
+      launchLevelWithTutorialCheck(config.id);
     });
 
     levelGrid.appendChild(card);
@@ -521,6 +522,75 @@ function showMenuSubPanel(panelToShow) {
   howToPlayPanel.hidden = panelToShow !== howToPlayPanel;
   if (panelToShow === levelsPanel) {
     syncLevelCards();
+  }
+}
+
+function openHowToPlay(preLevelMode) {
+  const subtitle = document.getElementById("tutorialSubtitle");
+  const btnSkip = document.getElementById("btnSkipTutorial");
+  const btnBack = document.getElementById("btnTutorialBack");
+
+  if (subtitle) {
+    subtitle.textContent = preLevelMode
+      ? "Quick briefing before Level 01 — learn the controls or skip ahead"
+      : "Master the polariscope reef mechanics and controls";
+  }
+  if (btnSkip) btnSkip.hidden = !preLevelMode;
+  if (btnBack) btnBack.hidden = preLevelMode;
+
+  showMenuSubPanel(howToPlayPanel);
+}
+
+function launchLevelWithTutorialCheck(levelId) {
+  if (levelId === 1 && !gameState.tutorialCompleted) {
+    openHowToPlay(true);
+    return;
+  }
+  transitionToState(GAME_STATES.PLAYING, { levelId });
+}
+
+const ambientAudio = {
+  ctx: null,
+  gain: null,
+  enabled: false,
+};
+
+function toggleAmbientMusic(buttonEl) {
+  if (!ambientAudio.enabled) {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (AudioCtx) {
+      if (!ambientAudio.ctx) {
+        ambientAudio.ctx = new AudioCtx();
+        const masterGain = ambientAudio.ctx.createGain();
+        masterGain.gain.value = 0.04;
+        masterGain.connect(ambientAudio.ctx.destination);
+
+        const osc1 = ambientAudio.ctx.createOscillator();
+        const osc2 = ambientAudio.ctx.createOscillator();
+        osc1.type = "sine";
+        osc2.type = "triangle";
+        osc1.frequency.value = 110;
+        osc2.frequency.value = 164.81;
+        osc1.connect(masterGain);
+        osc2.connect(masterGain);
+        osc1.start();
+        osc2.start();
+        ambientAudio.gain = masterGain;
+      } else if (ambientAudio.ctx.state === "suspended") {
+        ambientAudio.ctx.resume();
+      }
+      ambientAudio.gain.gain.value = 0.04;
+    }
+    ambientAudio.enabled = true;
+  } else {
+    if (ambientAudio.gain) {
+      ambientAudio.gain.gain.value = 0;
+    }
+    ambientAudio.enabled = false;
+  }
+
+  if (buttonEl) {
+    buttonEl.textContent = ambientAudio.enabled ? "Music: On" : "Music: Off";
   }
 }
 
@@ -2437,12 +2507,15 @@ function initGameUI() {
   const btnPlay = document.getElementById("btnPlay");
   const btnLevels = document.getElementById("btnLevels");
   const btnHowToPlay = document.getElementById("btnHowToPlay");
+  const btnStartLevel1 = document.getElementById("btnStartLevel1");
+  const btnSkipTutorial = document.getElementById("btnSkipTutorial");
+  const btnMusicToggle = document.getElementById("btnMusicToggle");
   const backButtons = document.querySelectorAll("[data-back]");
 
   renderLevelGrid();
 
   btnPlay.addEventListener("click", () => {
-    transitionToState(GAME_STATES.PLAYING);
+    launchLevelWithTutorialCheck(gameState.selectedLevelId);
   });
 
   btnLevels.addEventListener("click", () => {
@@ -2452,8 +2525,28 @@ function initGameUI() {
 
   btnHowToPlay.addEventListener("click", () => {
     menuStatus.textContent = "";
-    showMenuSubPanel(howToPlayPanel);
+    openHowToPlay(false);
   });
+
+  if (btnStartLevel1) {
+    btnStartLevel1.addEventListener("click", () => {
+      gameState.tutorialCompleted = true;
+      transitionToState(GAME_STATES.PLAYING, { levelId: 1 });
+    });
+  }
+
+  if (btnSkipTutorial) {
+    btnSkipTutorial.addEventListener("click", () => {
+      gameState.tutorialCompleted = true;
+      transitionToState(GAME_STATES.PLAYING, { levelId: 1 });
+    });
+  }
+
+  if (btnMusicToggle) {
+    btnMusicToggle.addEventListener("click", () => {
+      toggleAmbientMusic(btnMusicToggle);
+    });
+  }
 
   backButtons.forEach((button) => {
     button.addEventListener("click", () => {
