@@ -432,6 +432,269 @@ function renderMenuScreen(context, timeSeconds) {
   drawAmbientMotes(context, timeSeconds);
 }
 
+const LEVEL1_SCENE = Object.freeze({
+  platforms: [
+    { x: 65, y: 370, width: 175, height: 115, accent: "#1fb6d6" },
+    { x: 430, y: 356, width: 140, height: 125, accent: "#24e6ff" },
+    { x: 760, y: 370, width: 175, height: 115, accent: "#2979ff" },
+  ],
+  bridges: [
+    { x: 232, y: 358, width: 206, height: 22, segments: 5 },
+    { x: 562, y: 358, width: 206, height: 22, segments: 5 },
+  ],
+  polariscopes: [
+    { label: "POLARISCOPE 01", x: 185, y: 318, baseY: 370, radius: 22, phase: 0 },
+    { label: "POLARISCOPE 02", x: 815, y: 318, baseY: 370, radius: 22, phase: Math.PI * 0.5 },
+  ],
+});
+
+/**
+ * Draws sunlit lagoon light shafts and coral reef platforms for Level 1.
+ */
+function drawLevel1ReefPlatforms(context, timeSeconds) {
+  // Soft overhead lagoon light rays
+  context.save();
+  const rayPositions = [200, 480, 770];
+  rayPositions.forEach((rx, idx) => {
+    const sway = Math.sin(timeSeconds * 0.45 + idx) * 14;
+    const rayGrad = context.createLinearGradient(rx, 52, rx + sway, 420);
+    rayGrad.addColorStop(0, "rgba(36, 230, 255, 0.11)");
+    rayGrad.addColorStop(1, "rgba(36, 230, 255, 0)");
+
+    context.fillStyle = rayGrad;
+    context.beginPath();
+    context.moveTo(rx - 32, 52);
+    context.lineTo(rx + 32, 52);
+    context.lineTo(rx + 90 + sway, 420);
+    context.lineTo(rx - 65 + sway, 420);
+    context.closePath();
+    context.fill();
+  });
+  context.restore();
+
+  // Reef platforms with subtle bioluminescent coral ridges
+  for (const plat of LEVEL1_SCENE.platforms) {
+    context.save();
+    traceRoundedRect(context, plat.x, plat.y, plat.width, plat.height, 18);
+    const platGrad = context.createLinearGradient(
+      plat.x,
+      plat.y,
+      plat.x,
+      plat.y + plat.height
+    );
+    platGrad.addColorStop(0, "#0b2e52");
+    platGrad.addColorStop(0.45, "#061b34");
+    platGrad.addColorStop(1, "#020b18");
+    context.fillStyle = platGrad;
+    context.fill();
+
+    // Glowing top reef rim
+    context.strokeStyle = "rgba(36, 230, 255, 0.38)";
+    context.lineWidth = 1.5;
+    context.shadowColor = plat.accent;
+    context.shadowBlur = 12;
+    context.stroke();
+
+    // Decorative coral polyps on each reef ledge
+    context.shadowBlur = 8;
+    for (let i = 0; i < 4; i += 1) {
+      const cx = plat.x + 28 + i * ((plat.width - 56) / 3);
+      const cy = plat.y - 4 - (i % 2) * 5;
+      context.beginPath();
+      context.arc(cx, plat.y + 4, 7 + (i % 2) * 3, Math.PI, 0);
+      context.fillStyle =
+        i % 2 === 0 ? "rgba(36, 230, 255, 0.28)" : "rgba(41, 121, 255, 0.32)";
+      context.fill();
+
+      context.beginPath();
+      context.arc(cx, cy, 2.2, 0, Math.PI * 2);
+      context.fillStyle = "rgba(140, 248, 255, 0.75)";
+      context.fill();
+    }
+    context.restore();
+  }
+}
+
+/**
+ * Draws a translucent glass-like bridge section between reef platforms.
+ */
+function drawTransparentBridge(context, bridge) {
+  context.save();
+  traceRoundedRect(context, bridge.x, bridge.y, bridge.width, bridge.height, 8);
+
+  const glassGrad = context.createLinearGradient(
+    bridge.x,
+    bridge.y,
+    bridge.x,
+    bridge.y + bridge.height
+  );
+  glassGrad.addColorStop(0, "rgba(120, 244, 255, 0.22)");
+  glassGrad.addColorStop(0.5, "rgba(36, 230, 255, 0.08)");
+  glassGrad.addColorStop(1, "rgba(41, 121, 255, 0.18)");
+  context.fillStyle = glassGrad;
+  context.fill();
+
+  context.strokeStyle = "rgba(110, 242, 255, 0.62)";
+  context.lineWidth = 1.4;
+  context.shadowColor = "#24e6ff";
+  context.shadowBlur = 12;
+  context.stroke();
+
+  // Subtle vertical glass segment ribs
+  context.shadowBlur = 0;
+  context.strokeStyle = "rgba(155, 246, 255, 0.24)";
+  context.lineWidth = 1;
+  const step = bridge.width / bridge.segments;
+  for (let i = 1; i < bridge.segments; i += 1) {
+    const rx = bridge.x + step * i;
+    context.beginPath();
+    context.moveTo(rx, bridge.y + 3);
+    context.lineTo(rx, bridge.y + bridge.height - 3);
+    context.stroke();
+  }
+  context.restore();
+}
+
+/**
+ * Draws glowing optical stress-line paths spanning across both transparent bridges.
+ */
+function drawStressLinePaths(context, timeSeconds) {
+  const startX = LEVEL1_SCENE.polariscopes[0].x;
+  const endX = LEVEL1_SCENE.polariscopes[1].x;
+  const bridgeMidY = 369;
+
+  // Dual harmonic stress-line filaments across the bridges
+  const filaments = [
+    { amp: 4.5, freq: 0.038, speed: 2.2, color: "rgba(36, 230, 255, 0.85)", width: 2.2 },
+    { amp: 6.5, freq: 0.026, speed: -1.6, color: "rgba(74, 158, 255, 0.72)", width: 1.5 },
+  ];
+
+  for (const line of filaments) {
+    context.save();
+    context.beginPath();
+    for (let x = startX; x <= endX; x += 8) {
+      const y =
+        bridgeMidY + Math.sin(x * line.freq + timeSeconds * line.speed) * line.amp;
+      if (x === startX) {
+        context.moveTo(x, y);
+      } else {
+        context.lineTo(x, y);
+      }
+    }
+    context.strokeStyle = line.color;
+    context.lineWidth = line.width;
+    context.shadowColor = "#24e6ff";
+    context.shadowBlur = 14;
+    context.stroke();
+    context.restore();
+  }
+
+  // Traveling bioluminescent stress pulses along the bridge span
+  for (let i = 0; i < 4; i += 1) {
+    const t = (timeSeconds * 0.22 + i * 0.25) % 1;
+    const px = startX + (endX - startX) * t;
+    const py = bridgeMidY + Math.sin(px * 0.038 + timeSeconds * 2.2) * 4.5;
+
+    context.save();
+    context.beginPath();
+    context.arc(px, py, 3.4, 0, Math.PI * 2);
+    context.fillStyle = "#b8fbff";
+    context.shadowColor = "#24e6ff";
+    context.shadowBlur = 14;
+    context.fill();
+    context.restore();
+  }
+}
+
+/**
+ * Draws a polariscope optical node mounted on the reef.
+ */
+function drawPolariscopeNode(context, node, timeSeconds) {
+  context.save();
+
+  // Mounting pedestal into the reef platform
+  context.strokeStyle = "rgba(36, 230, 255, 0.45)";
+  context.lineWidth = 3;
+  context.beginPath();
+  context.moveTo(node.x, node.y + node.radius);
+  context.lineTo(node.x, node.baseY);
+  context.stroke();
+
+  // Outer ambient aura
+  const aura = context.createRadialGradient(
+    node.x,
+    node.y,
+    4,
+    node.x,
+    node.y,
+    node.radius * 1.9
+  );
+  aura.addColorStop(0, "rgba(36, 230, 255, 0.34)");
+  aura.addColorStop(1, "rgba(36, 230, 255, 0)");
+  context.fillStyle = aura;
+  context.beginPath();
+  context.arc(node.x, node.y, node.radius * 1.9, 0, Math.PI * 2);
+  context.fill();
+
+  // Rotating polarization ring
+  const angle = timeSeconds * 0.7 + node.phase;
+  context.translate(node.x, node.y);
+  context.rotate(angle);
+  context.strokeStyle = "#6df2ff";
+  context.lineWidth = 2;
+  context.shadowColor = "#24e6ff";
+  context.shadowBlur = 14;
+
+  for (let i = 0; i < 4; i += 1) {
+    const startAngle = i * (Math.PI / 2) + 0.2;
+    const endAngle = startAngle + Math.PI / 2 - 0.4;
+    context.beginPath();
+    context.arc(0, 0, node.radius, startAngle, endAngle);
+    context.stroke();
+  }
+
+  // Polarization crosshair
+  context.strokeStyle = "rgba(180, 250, 255, 0.55)";
+  context.lineWidth = 1;
+  context.beginPath();
+  context.moveTo(-node.radius + 5, 0);
+  context.lineTo(node.radius - 5, 0);
+  context.moveTo(0, -node.radius + 5);
+  context.lineTo(0, node.radius - 5);
+  context.stroke();
+  context.restore();
+
+  // Glowing inner crystal core + label
+  context.save();
+  context.beginPath();
+  context.arc(node.x, node.y, 7.5, 0, Math.PI * 2);
+  context.fillStyle = "#b8fbff";
+  context.shadowColor = "#24e6ff";
+  context.shadowBlur = 16;
+  context.fill();
+
+  context.shadowBlur = 0;
+  context.fillStyle = "rgba(217, 246, 255, 0.85)";
+  context.font = "600 11px 'Segoe UI', system-ui, sans-serif";
+  context.textAlign = "center";
+  context.fillText(node.label, node.x, node.y - node.radius - 12);
+  context.restore();
+}
+
+/**
+ * Renders the complete single-screen Level 1 reef environment.
+ */
+function drawLevel1ReefEnvironment(context, timeSeconds) {
+  drawLevel1ReefPlatforms(context, timeSeconds);
+  for (const bridge of LEVEL1_SCENE.bridges) {
+    drawTransparentBridge(context, bridge);
+  }
+  drawStressLinePaths(context, timeSeconds);
+  for (const node of LEVEL1_SCENE.polariscopes) {
+    drawPolariscopeNode(context, node, timeSeconds);
+  }
+}
+
 /**
  * Renders the PLAYING state canvas screen.
  */
@@ -441,11 +704,11 @@ function renderPlayingScreen(context, timeSeconds) {
   // Subtle flowing bioluminescent current ribbons
   context.save();
   for (let i = 0; i < 3; i += 1) {
-    const baseY = 170 + i * 125;
+    const baseY = 140 + i * 115;
     context.beginPath();
     for (let x = 0; x <= CANVAS_WIDTH; x += 25) {
       const wave =
-        Math.sin(x * 0.008 + timeSeconds * (1.2 + i * 0.2) + i) * 18;
+        Math.sin(x * 0.008 + timeSeconds * (1.2 + i * 0.2) + i) * 16;
       if (x === 0) {
         context.moveTo(x, baseY + wave);
       } else {
@@ -453,7 +716,7 @@ function renderPlayingScreen(context, timeSeconds) {
       }
     }
     context.strokeStyle =
-      i % 2 === 0 ? "rgba(36, 230, 255, 0.16)" : "rgba(41, 121, 255, 0.16)";
+      i % 2 === 0 ? "rgba(36, 230, 255, 0.14)" : "rgba(41, 121, 255, 0.14)";
     context.lineWidth = 2;
     context.shadowColor = "#24e6ff";
     context.shadowBlur = 12;
@@ -462,6 +725,17 @@ function renderPlayingScreen(context, timeSeconds) {
   context.restore();
 
   drawAmbientMotes(context, timeSeconds);
+
+  if (gameState.selectedLevelId === 1) {
+    drawLevel1ReefEnvironment(context, timeSeconds);
+  } else {
+    drawCanvasCard(context, {
+      kicker: `ACTIVE SECTOR • ${gameState.selectedLevel.toUpperCase()}`,
+      title: "PLAYING",
+      subtitle: "Abyssal Trench environment ready for future expansion.",
+      accentColor: "#24e6ff",
+    });
+  }
 
   // Top HUD bar
   context.save();
@@ -483,14 +757,6 @@ function renderPlayingScreen(context, timeSeconds) {
   context.fillStyle = "rgba(217, 246, 255, 0.85)";
   context.fillText("STATE: PLAYING", CANVAS_WIDTH - 26, 26);
   context.restore();
-
-  // Center placeholder notice (no gameplay implemented yet)
-  drawCanvasCard(context, {
-    kicker: `ACTIVE SECTOR • ${gameState.selectedLevel.toUpperCase()}`,
-    title: "PLAYING",
-    subtitle: "Ocean currents ready — gameplay mechanics coming soon.",
-    accentColor: "#24e6ff",
-  });
 
   drawCanvasButtons(context, getActiveCanvasButtons());
 }
