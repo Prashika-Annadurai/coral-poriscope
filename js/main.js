@@ -42,16 +42,25 @@ const LEVEL_CONFIGS = Object.freeze({
     id: 2,
     name: "Abyssal Trench",
     difficulty: "Moderate",
-    description: "Subtle deep-sea swells nudge the balance beam as spores drift.",
+    description: "3 polariscopes & moving calcifying tide barriers amidst deep swells.",
     mechanism: {
       bridgeCount: 2,
-      polariscopeTargetsDeg: [30, 120],
-      initialAnglesDeg: [5, 165],
-      toleranceDeg: 7.5,
-      chargeRate: 1.25,
+      polariscopeTargetsDeg: [30, 90, 120],
+      initialAnglesDeg: [5, 145, 165],
+      toleranceDeg: 8,
+      chargeRate: 1.2,
       beamTiltMax: 0.28,
-      currentTorque: 0.05,
-      requireCrystalCentered: false,
+      currentTorque: 0.08,
+      requireCrystalCentered: true,
+      polariscopes: [
+        { label: "POLARISCOPE 01", x: 185, y: 318, baseY: 370, radius: 22, phase: 0 },
+        { label: "POLARISCOPE 02", x: 335, y: 318, baseY: 358, radius: 22, phase: 0.8 },
+        { label: "POLARISCOPE 03", x: 815, y: 318, baseY: 370, radius: 22, phase: 1.6 },
+      ],
+      tideBarriers: [
+        { centerX: 265, rangeX: 105, y: 286, width: 58, height: 118, speed: 0.85, phase: 0 },
+        { centerX: 735, rangeX: 105, y: 286, width: 58, height: 118, speed: 0.72, phase: Math.PI * 0.6 },
+      ],
     },
   },
   3: {
@@ -182,10 +191,39 @@ const level1Input = {
   lastTimestamp: 0,
 };
 
-const level1Filters = [
-  { angle: 0.35, targetAngle: 0.35, requiredAngle: Math.PI / 4, requiredDeg: 45 },
-  { angle: -0.45, targetAngle: -0.45, requiredAngle: (3 * Math.PI) / 4, requiredDeg: 135 },
-];
+const level1Filters = [];
+let activeTideBarriers = [];
+
+function getActivePolariscopes() {
+  const { mechanism } = getCurrentLevelConfig();
+  return mechanism.polariscopes || LEVEL1_SCENE.polariscopes;
+}
+
+function updateActiveTideBarriers(timeSeconds) {
+  const { mechanism } = getCurrentLevelConfig();
+  const defs = mechanism.tideBarriers || [];
+  activeTideBarriers = defs.map((b) => ({
+    x: b.centerX + Math.sin(timeSeconds * b.speed + b.phase) * b.rangeX - b.width * 0.5,
+    y: b.y,
+    width: b.width,
+    height: b.height,
+  }));
+}
+
+function isNodeBlockedByBarrier(nodeIndex) {
+  const nodes = getActivePolariscopes();
+  const node = nodes[nodeIndex];
+  if (!node || activeTideBarriers.length === 0) return false;
+
+  const pad = node.radius + 6;
+  return activeTideBarriers.some(
+    (b) =>
+      node.x + pad >= b.x &&
+      node.x - pad <= b.x + b.width &&
+      node.y + pad >= b.y &&
+      node.y - pad <= b.y + b.height
+  );
+}
 
 const LEVEL1_REQUIRED_BRIDGES = 2;
 const LEVEL1_BRIDGE_CHARGE_RATE = 1.45; // completes each bridge section in ~0.7s
@@ -223,14 +261,18 @@ const level1Crystals = {
 function resetLevel1State() {
   const { mechanism } = getCurrentLevelConfig();
 
+  level1Filters.length = 0;
   mechanism.initialAnglesDeg.forEach((deg, index) => {
     const rad = (deg * Math.PI) / 180;
     const reqDeg = mechanism.polariscopeTargetsDeg[index];
-    level1Filters[index].angle = rad;
-    level1Filters[index].targetAngle = rad;
-    level1Filters[index].requiredDeg = reqDeg;
-    level1Filters[index].requiredAngle = (reqDeg * Math.PI) / 180;
+    level1Filters.push({
+      angle: rad,
+      targetAngle: rad,
+      requiredDeg: reqDeg,
+      requiredAngle: (reqDeg * Math.PI) / 180,
+    });
   });
+  activeTideBarriers = [];
   level1Input.selectedFilterIndex = 0;
 
   level1Progress.bridgeCompleted = Array(mechanism.bridgeCount).fill(false);
@@ -269,7 +311,7 @@ function getLevel1AlignmentState() {
   );
   return {
     nodeAligned,
-    bothAligned: nodeAligned[0] && nodeAligned[1],
+    bothAligned: nodeAligned.length > 0 && nodeAligned.every(Boolean),
   };
 }
 
@@ -858,8 +900,9 @@ function drawTransparentBridge(context, bridge, isHighlighted, isCompleted) {
  * Highlighted with bioluminescent glow only when both polariscopes are aligned.
  */
 function drawStressLinePaths(context, timeSeconds, bothAligned) {
-  const startX = LEVEL1_SCENE.polariscopes[0].x;
-  const endX = LEVEL1_SCENE.polariscopes[1].x;
+  const nodes = getActivePolariscopes();
+  const startX = nodes[0].x;
+  const endX = nodes[nodes.length - 1].x;
   const bridgeMidY = 369;
 
   if (!bothAligned) {
@@ -936,7 +979,7 @@ function drawStressLinePaths(context, timeSeconds, bothAligned) {
 /**
  * Draws a polariscope optical node and its rotatable filter mounted on the reef.
  */
-function drawPolariscopeNode(context, node, index, isAligned) {
+function drawPolariscopeNode(context, node, index, isAligned, isBlocked) {
   const filter = level1Filters[index];
   const isSelected = level1Input.selectedFilterIndex === index;
   const isHovered = level1Input.hoveredFilterIndex === index;
@@ -977,19 +1020,21 @@ function drawPolariscopeNode(context, node, index, isAligned) {
   context.arc(node.x, node.y, node.radius * 2, 0, Math.PI * 2);
   context.fill();
 
-  // Active / hover / aligned halo
-  if (isSelected || isHovered || isDragging || isAligned) {
+  // Active / hover / aligned / blocked halo
+  if (isBlocked || isSelected || isHovered || isDragging || isAligned) {
     context.beginPath();
     context.arc(node.x, node.y, node.radius + 7, 0, Math.PI * 2);
-    context.strokeStyle = isAligned
-      ? "rgba(128, 255, 224, 0.85)"
-      : isDragging
-        ? "rgba(184, 251, 255, 0.85)"
-        : isSelected
-          ? "rgba(36, 230, 255, 0.65)"
-          : "rgba(110, 242, 255, 0.45)";
-    context.lineWidth = isAligned || isDragging ? 2 : 1.25;
-    if (!isAligned) context.setLineDash([5, 5]);
+    context.strokeStyle = isBlocked
+      ? "rgba(255, 138, 128, 0.85)"
+      : isAligned
+        ? "rgba(128, 255, 224, 0.85)"
+        : isDragging
+          ? "rgba(184, 251, 255, 0.85)"
+          : isSelected
+            ? "rgba(36, 230, 255, 0.65)"
+            : "rgba(110, 242, 255, 0.45)";
+    context.lineWidth = isBlocked || isAligned || isDragging ? 2 : 1.25;
+    if (!isAligned && !isBlocked) context.setLineDash([5, 5]);
     context.stroke();
     context.setLineDash([]);
   }
@@ -1040,24 +1085,32 @@ function drawPolariscopeNode(context, node, index, isAligned) {
   // Glowing inner crystal core + label + angle/target readout
   const degrees = Math.round(((filter.angle * 180) / Math.PI) % 360);
   const normalizedDeg = ((degrees % 360) + 360) % 360;
-  const statusSuffix = isAligned
-    ? "ALIGNED"
-    : `TARGET ${filter.requiredDeg}°`;
+  const statusSuffix = isBlocked
+    ? "BLOCKED"
+    : isAligned
+      ? "ALIGNED"
+      : `TARGET ${filter.requiredDeg}°`;
 
   context.save();
   context.beginPath();
   context.arc(node.x, node.y, 6.5, 0, Math.PI * 2);
-  context.fillStyle = isAligned ? "#c7fff0" : "#b8fbff";
-  context.shadowColor = "#24e6ff";
+  context.fillStyle = isBlocked
+    ? "#ffb0a8"
+    : isAligned
+      ? "#c7fff0"
+      : "#b8fbff";
+  context.shadowColor = isBlocked ? "#ff7a85" : "#24e6ff";
   context.shadowBlur = 16;
   context.fill();
 
   context.shadowBlur = 0;
-  context.fillStyle = isAligned
-    ? "#9effeb"
-    : isSelected
-      ? "#6df2ff"
-      : "rgba(217, 246, 255, 0.85)";
+  context.fillStyle = isBlocked
+    ? "#ff9a9e"
+    : isAligned
+      ? "#9effeb"
+      : isSelected
+        ? "#6df2ff"
+        : "rgba(217, 246, 255, 0.85)";
   context.font = "600 11px 'Segoe UI', system-ui, sans-serif";
   context.textAlign = "center";
   context.fillText(
@@ -1066,6 +1119,62 @@ function drawPolariscopeNode(context, node, index, isAligned) {
     node.y - node.radius - 16
   );
   context.restore();
+}
+
+/**
+ * Draws moving calcifying tide barriers across the bridge paths.
+ */
+function drawCalcifyingTideBarriers(context, timeSeconds) {
+  for (const barrier of activeTideBarriers) {
+    context.save();
+    traceRoundedRect(
+      context,
+      barrier.x,
+      barrier.y,
+      barrier.width,
+      barrier.height,
+      10
+    );
+    const wallGrad = context.createLinearGradient(
+      barrier.x,
+      barrier.y,
+      barrier.x + barrier.width,
+      barrier.y + barrier.height
+    );
+    wallGrad.addColorStop(0, "rgba(130, 198, 224, 0.34)");
+    wallGrad.addColorStop(0.5, "rgba(48, 108, 156, 0.48)");
+    wallGrad.addColorStop(1, "rgba(155, 224, 238, 0.3)");
+    context.fillStyle = wallGrad;
+    context.fill();
+
+    context.strokeStyle = "rgba(182, 238, 252, 0.72)";
+    context.lineWidth = 1.6;
+    context.shadowColor = "#7ce8ff";
+    context.shadowBlur = 12;
+    context.stroke();
+
+    // Calcified mineral lattice lines
+    context.shadowBlur = 0;
+    context.strokeStyle = "rgba(212, 246, 255, 0.25)";
+    context.lineWidth = 1;
+    for (let y = barrier.y + 18; y < barrier.y + barrier.height - 12; y += 20) {
+      const wave = Math.sin(timeSeconds * 2 + y * 0.08) * 3;
+      context.beginPath();
+      context.moveTo(barrier.x + 8, y + wave);
+      context.lineTo(barrier.x + barrier.width - 8, y - wave);
+      context.stroke();
+    }
+
+    context.fillStyle = "rgba(220, 248, 255, 0.8)";
+    context.font = "600 9px 'Segoe UI', system-ui, sans-serif";
+    context.textAlign = "center";
+    context.fillText(
+      "TIDE BARRIER",
+      barrier.x + barrier.width * 0.5,
+      barrier.y + barrier.height - 10
+    );
+    context.restore();
+  }
 }
 
 /**
@@ -1301,9 +1410,16 @@ function drawLevel1ReefEnvironment(context, timeSeconds, alignment, levelConfig)
       level1Progress.completedCount === levelConfig.mechanism.bridgeCount
   );
   drawTiltingBeamAndCrystals(context, timeSeconds);
-  LEVEL1_SCENE.polariscopes.forEach((node, index) => {
-    drawPolariscopeNode(context, node, index, alignment.nodeAligned[index]);
+  getActivePolariscopes().forEach((node, index) => {
+    drawPolariscopeNode(
+      context,
+      node,
+      index,
+      alignment.nodeAligned[index],
+      isNodeBlockedByBarrier(index)
+    );
   });
+  drawCalcifyingTideBarriers(context, timeSeconds);
 
   // Subtle filter & beam control hint
   context.save();
@@ -1470,6 +1586,8 @@ function updateLevel1Filters(dt, timeSeconds) {
     return;
   }
 
+  updateActiveTideBarriers(timeSeconds);
+
   let direction = 0;
   if (
     level1Input.keysDown.has("a") ||
@@ -1486,7 +1604,10 @@ function updateLevel1Filters(dt, timeSeconds) {
     direction += 1;
   }
 
-  if (direction !== 0) {
+  if (
+    direction !== 0 &&
+    !isNodeBlockedByBarrier(level1Input.selectedFilterIndex)
+  ) {
     const activeFilter = level1Filters[level1Input.selectedFilterIndex];
     activeFilter.targetAngle += direction * LEVEL1_FILTER_ROTATION_SPEED * dt;
   }
@@ -1670,7 +1791,7 @@ function findPolariscopeAtPoint(point) {
   if (gameState.current !== GAME_STATES.PLAYING) {
     return -1;
   }
-  return LEVEL1_SCENE.polariscopes.findIndex((node) => {
+  return getActivePolariscopes().findIndex((node) => {
     const dx = point.x - node.x;
     const dy = point.y - node.y;
     return Math.hypot(dx, dy) <= LEVEL1_FILTER_HIT_RADIUS;
@@ -1749,8 +1870,12 @@ function initGameUI() {
     const point = getCanvasPoint(event);
     const filterIndex = findPolariscopeAtPoint(point);
     if (filterIndex !== -1) {
-      const node = LEVEL1_SCENE.polariscopes[filterIndex];
       level1Input.selectedFilterIndex = filterIndex;
+      if (isNodeBlockedByBarrier(filterIndex)) {
+        canvas.style.cursor = "not-allowed";
+        return;
+      }
+      const node = getActivePolariscopes()[filterIndex];
       level1Input.draggingFilterIndex = filterIndex;
       level1Input.dragLastPointerAngle = Math.atan2(
         point.y - node.y,
@@ -1770,7 +1895,12 @@ function initGameUI() {
 
     if (level1Input.draggingFilterIndex !== null) {
       const idx = level1Input.draggingFilterIndex;
-      const node = LEVEL1_SCENE.polariscopes[idx];
+      if (isNodeBlockedByBarrier(idx)) {
+        level1Input.draggingFilterIndex = null;
+        canvas.style.cursor = "not-allowed";
+        return;
+      }
+      const node = getActivePolariscopes()[idx];
       const pointerAngle = Math.atan2(point.y - node.y, point.x - node.x);
       const delta = normalizeAngleDelta(
         pointerAngle - level1Input.dragLastPointerAngle
@@ -1794,7 +1924,11 @@ function initGameUI() {
     const hit = findButtonAtPoint(point);
     gameState.hoveredButtonId = hit ? hit.id : null;
 
-    if (filterIndex !== -1 || level1Input.hoveredBeam) {
+    if (filterIndex !== -1) {
+      canvas.style.cursor = isNodeBlockedByBarrier(filterIndex)
+        ? "not-allowed"
+        : "grab";
+    } else if (level1Input.hoveredBeam) {
       canvas.style.cursor = "grab";
     } else if (hit) {
       canvas.style.cursor = "pointer";
@@ -1848,6 +1982,10 @@ function initGameUI() {
         level1Input.selectedFilterIndex = hoveredIndex;
       }
 
+      if (isNodeBlockedByBarrier(targetIndex)) {
+        return;
+      }
+
       const step = Math.sign(event.deltaY) * 0.18;
       level1Filters[targetIndex].targetAngle += step;
     },
@@ -1878,18 +2016,18 @@ function initGameUI() {
     }
 
     if (gameState.current === GAME_STATES.PLAYING) {
-      if (key === "1") {
-        level1Input.selectedFilterIndex = 0;
-        return;
-      }
-      if (key === "2") {
-        level1Input.selectedFilterIndex = 1;
+      if (key === "1" || key === "2" || key === "3") {
+        const idx = Number(key) - 1;
+        if (idx < getActivePolariscopes().length) {
+          level1Input.selectedFilterIndex = idx;
+        }
         return;
       }
       if (event.key === "Tab") {
         event.preventDefault();
+        const count = getActivePolariscopes().length;
         level1Input.selectedFilterIndex =
-          level1Input.selectedFilterIndex === 0 ? 1 : 0;
+          (level1Input.selectedFilterIndex + 1) % count;
         return;
       }
       if (
