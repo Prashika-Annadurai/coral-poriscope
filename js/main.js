@@ -814,18 +814,22 @@ function drawAmbientMotes(context, timeSeconds) {
     if (mote.y > CANVAS_HEIGHT + 10) mote.y = -10;
 
     const pulse = 0.45 + 0.45 * Math.sin(timeSeconds * 1.4 + mote.phase);
-    const color = mote.isCyan
-      ? `rgba(36, 230, 255, ${pulse * 0.65})`
-      : `rgba(74, 158, 255, ${pulse * 0.6})`;
+    const haloColor = mote.isCyan
+      ? `rgba(36, 230, 255, ${pulse * 0.16})`
+      : `rgba(74, 158, 255, ${pulse * 0.14})`;
+    const coreColor = mote.isCyan
+      ? `rgba(140, 248, 255, ${pulse * 0.72})`
+      : `rgba(120, 188, 255, ${pulse * 0.65})`;
 
-    context.save();
+    context.beginPath();
+    context.arc(mote.x, mote.y, mote.radius * 2.6, 0, Math.PI * 2);
+    context.fillStyle = haloColor;
+    context.fill();
+
     context.beginPath();
     context.arc(mote.x, mote.y, mote.radius, 0, Math.PI * 2);
-    context.fillStyle = color;
-    context.shadowColor = mote.isCyan ? "#24e6ff" : "#2979ff";
-    context.shadowBlur = 10;
+    context.fillStyle = coreColor;
     context.fill();
-    context.restore();
   }
 }
 
@@ -2423,7 +2427,6 @@ function renderPlayingScreen(context, timeSeconds) {
   }
 
   drawCanvasButtons(context, getActiveCanvasButtons());
-  drawCollisionVfx(context, 0.016);
 }
 
 /**
@@ -2550,13 +2553,12 @@ function renderLevelCompleteScreen(context, timeSeconds) {
   context.restore();
 
   drawCanvasButtons(context, getActiveCanvasButtons());
-  drawCollisionVfx(context, 0.016);
 }
 
 /**
  * Renders the animated GAME OVER / failure screen.
  */
-function renderGameScreen(context, timeSeconds) {
+function renderGameScreen(context, timeSeconds, dt = 0.016) {
   drawOceanBackdrop(context);
   drawAmbientMotes(context, timeSeconds);
 
@@ -2663,7 +2665,7 @@ function renderGameScreen(context, timeSeconds) {
   context.restore();
 
   drawCanvasButtons(context, getActiveCanvasButtons());
-  drawCollisionVfx(context, 0.016);
+  drawCollisionVfx(context, dt);
 }
 
 /**
@@ -2970,7 +2972,7 @@ function render(timestamp = 0) {
       renderLevelCompleteScreen(ctx, timeSeconds);
       break;
     case GAME_STATES.GAME:
-      renderGameScreen(ctx, timeSeconds);
+      renderGameScreen(ctx, timeSeconds, dt);
       break;
     case GAME_STATES.MENU:
     default:
