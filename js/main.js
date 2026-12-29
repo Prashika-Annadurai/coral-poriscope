@@ -118,16 +118,25 @@ const LEVEL_CONFIGS = Object.freeze({
     id: 5,
     name: "Crystal Shelf",
     difficulty: "Challenging",
-    description: "Keep the crystal payload stable while charging all three bridges.",
+    description: "Sensitive crystal balance amidst strong swells while aligning 3 filters.",
     mechanism: {
       bridgeCount: 3,
-      polariscopeTargetsDeg: [75, 165],
-      initialAnglesDeg: [25, 110],
+      polariscopeTargetsDeg: [75, 165, 35],
+      initialAnglesDeg: [25, 110, 145],
       toleranceDeg: 6,
-      chargeRate: 1.0,
-      beamTiltMax: 0.31,
-      currentTorque: 0.13,
+      chargeRate: 0.95,
+      beamTiltMax: 0.36,
+      beamTiltSpeed: 1.35,
+      currentTorque: 0.18,
+      crystalSlideGravity: 660,
+      crystalDrag: 2.1,
+      stabilityThreshold: 0.62,
       requireCrystalCentered: true,
+      polariscopes: [
+        { label: "NODE 01", x: 175, y: 318, baseY: 370, radius: 22, phase: 0 },
+        { label: "NODE 02", x: 500, y: 196, baseY: 356, radius: 22, phase: 0.9 },
+        { label: "NODE 03", x: 825, y: 318, baseY: 370, radius: 22, phase: 1.8 },
+      ],
     },
   },
   6: {
@@ -1561,6 +1570,11 @@ function drawLevel1ReefEnvironment(context, timeSeconds, alignment, levelConfig)
   context.restore();
 }
 
+function getCrystalStabilityRatio() {
+  const maxOffset = LEVEL1_BEAM.halfLength - LEVEL1_BEAM.crystalMargin;
+  return Math.max(0, 1 - Math.min(1, Math.abs(level1Crystals.offset) / maxOffset));
+}
+
 /**
  * Renders the PLAYING state canvas screen.
  */
@@ -1606,28 +1620,28 @@ function renderPlayingScreen(context, timeSeconds) {
   context.lineTo(CANVAS_WIDTH, 52);
   context.stroke();
 
-  context.font = "600 13px 'Segoe UI', system-ui, sans-serif";
+  context.font = "600 12px 'Segoe UI', system-ui, sans-serif";
   context.fillStyle = "#24e6ff";
   context.textAlign = "left";
   context.textBaseline = "middle";
   context.fillText(
     `L${String(levelConfig.id).padStart(2, "0")}: ${levelConfig.name.toUpperCase()}`,
-    26,
+    18,
     26
   );
 
   const requiredBridges = levelConfig.mechanism.bridgeCount;
-  const barWidth = 128;
+  const barWidth = 96;
   const barHeight = 8;
-  const barX = 335;
+  const barX = 278;
   const barY = 22;
 
   context.textAlign = "right";
   context.fillStyle =
     level1Progress.completedCount === requiredBridges ? "#9effeb" : "#d9f6ff";
   context.fillText(
-    `BRIDGES: ${level1Progress.completedCount} / ${requiredBridges}`,
-    barX - 12,
+    `BRIDGES: ${level1Progress.completedCount}/${requiredBridges}`,
+    barX - 10,
     26
   );
 
@@ -1648,21 +1662,47 @@ function renderPlayingScreen(context, timeSeconds) {
     context.shadowBlur = 0;
   }
 
+  // Crystal Stability Meter
+  const stability = getCrystalStabilityRatio();
+  const stabBarX = 482;
+  const stabBarWidth = 96;
+  const stabColor =
+    stability < 0.28 ? "#ff5e6c" : stability < 0.6 ? "#ffd166" : "#9effeb";
+
+  context.textAlign = "right";
+  context.fillStyle = stabColor;
+  context.fillText("STABILITY", stabBarX - 10, 26);
+
+  traceRoundedRect(context, stabBarX, barY, stabBarWidth, barHeight, 4);
+  context.fillStyle = "rgba(36, 230, 255, 0.12)";
+  context.fill();
+  context.strokeStyle = "rgba(36, 230, 255, 0.32)";
+  context.lineWidth = 1;
+  context.stroke();
+
+  const stabFillWidth = Math.max(0, stabBarWidth * stability);
+  if (stabFillWidth > 0) {
+    traceRoundedRect(context, stabBarX, barY, stabFillWidth, barHeight, 4);
+    context.fillStyle = stabColor;
+    context.shadowColor = stabColor;
+    context.shadowBlur = 8;
+    context.fill();
+    context.shadowBlur = 0;
+  }
+
   context.textAlign = "left";
   context.fillStyle = levelAlignment.bothAligned
     ? "#9effeb"
     : "rgba(176, 204, 232, 0.75)";
   context.fillText(
-    levelAlignment.bothAligned
-      ? "STRESS LINES: ALIGNED"
-      : "STRESS LINES: UNALIGNED",
-    barX + barWidth + 18,
+    levelAlignment.bothAligned ? "ALIGNED" : "UNALIGNED",
+    stabBarX + stabBarWidth + 16,
     26
   );
 
   context.textAlign = "right";
   context.fillStyle = "rgba(217, 246, 255, 0.85)";
-  context.fillText(levelConfig.difficulty.toUpperCase(), CANVAS_WIDTH - 26, 26);
+  context.fillText(levelConfig.difficulty.toUpperCase(), CANVAS_WIDTH - 18, 26);
   context.restore();
 
   drawCanvasButtons(context, getActiveCanvasButtons());
@@ -1812,10 +1852,11 @@ function updateTiltingBeamAndCrystals(dt, timeSeconds) {
     tiltInput += 1;
   }
 
+  const tiltSpeed = mechanism.beamTiltSpeed || 0.9;
   if (tiltInput !== 0) {
     level1Beam.targetAngle = Math.max(
       -mechanism.beamTiltMax,
-      Math.min(mechanism.beamTiltMax, level1Beam.targetAngle + tiltInput * 0.9 * dt)
+      Math.min(mechanism.beamTiltMax, level1Beam.targetAngle + tiltInput * tiltSpeed * dt)
     );
   } else if (mechanism.currentTorque > 0 && !level1Input.draggingBeam) {
     const swell = Math.sin(timeSeconds * 1.35) * mechanism.currentTorque;
@@ -1832,9 +1873,11 @@ function updateTiltingBeamAndCrystals(dt, timeSeconds) {
   level1Beam.angle += level1Beam.angularVelocity * dt;
 
   // Crystal payload slides naturally along the beam slope under underwater gravity/drag
-  const slopeAccel = 420 * Math.sin(level1Beam.angle);
+  const slideGravity = mechanism.crystalSlideGravity || 420;
+  const crystalDrag = mechanism.crystalDrag || 2.8;
+  const slopeAccel = slideGravity * Math.sin(level1Beam.angle);
   level1Crystals.velocity =
-    (level1Crystals.velocity + slopeAccel * dt) * Math.exp(-2.8 * dt);
+    (level1Crystals.velocity + slopeAccel * dt) * Math.exp(-crystalDrag * dt);
   level1Crystals.offset += level1Crystals.velocity * dt;
 
   const maxOffset = LEVEL1_BEAM.halfLength - LEVEL1_BEAM.crystalMargin;
@@ -1862,9 +1905,10 @@ function updateLevel1Progress(dt) {
   const { bothAligned } = getLevel1AlignmentState();
 
   const maxOffset = LEVEL1_BEAM.halfLength - LEVEL1_BEAM.crystalMargin;
+  const stabilityLimit = mechanism.stabilityThreshold || 0.72;
   const crystalStable =
     !mechanism.requireCrystalCentered ||
-    Math.abs(level1Crystals.offset) / maxOffset <= 0.72;
+    Math.abs(level1Crystals.offset) / maxOffset <= stabilityLimit;
 
   if (bothAligned && crystalStable) {
     const nextIndex = level1Progress.bridgeCompleted.findIndex((done) => !done);
@@ -1998,13 +2042,14 @@ function isPointOnTiltingBeam(point) {
 }
 
 function setBeamTargetFromPoint(point) {
+  const { mechanism } = getCurrentLevelConfig();
   const dx = point.x - LEVEL1_BEAM.pivotX;
   const dy = point.y - LEVEL1_BEAM.pivotY;
   const sideSign = dx >= 0 ? 1 : -1;
   const rawAngle = Math.atan2(dy, Math.max(30, Math.abs(dx))) * sideSign;
   level1Beam.targetAngle = Math.max(
-    -LEVEL1_BEAM.maxTilt,
-    Math.min(LEVEL1_BEAM.maxTilt, rawAngle)
+    -mechanism.beamTiltMax,
+    Math.min(mechanism.beamTiltMax, rawAngle)
   );
 }
 
