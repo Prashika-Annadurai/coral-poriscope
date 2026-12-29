@@ -53,6 +53,31 @@ const level1Filters = [
   { angle: -0.45, targetAngle: -0.45, requiredAngle: (3 * Math.PI) / 4, requiredDeg: 135 },
 ];
 
+const LEVEL1_REQUIRED_BRIDGES = 2;
+const LEVEL1_BRIDGE_CHARGE_RATE = 1.45; // completes each bridge section in ~0.7s
+
+const level1Progress = {
+  bridgeCompleted: [false, false],
+  bridgeCharge: [0, 0],
+  completedCount: 0,
+  totalProgress: 0,
+  completionDelayTimer: 0,
+};
+
+function resetLevel1State() {
+  level1Filters[0].angle = 0.35;
+  level1Filters[0].targetAngle = 0.35;
+  level1Filters[1].angle = -0.45;
+  level1Filters[1].targetAngle = -0.45;
+  level1Input.selectedFilterIndex = 0;
+
+  level1Progress.bridgeCompleted = [false, false];
+  level1Progress.bridgeCharge = [0, 0];
+  level1Progress.completedCount = 0;
+  level1Progress.totalProgress = 0;
+  level1Progress.completionDelayTimer = 0;
+}
+
 /**
  * Shortest angular distance modulo 180 degrees (polarizer symmetry).
  */
@@ -158,6 +183,10 @@ function transitionToState(nextState, options = {}) {
 
   if (gameState.current === nextState && !options.force) {
     return;
+  }
+
+  if (nextState === GAME_STATES.PLAYING && gameState.selectedLevelId === 1) {
+    resetLevel1State();
   }
 
   if (nextState === GAME_STATES.LEVEL_COMPLETE) {
@@ -563,10 +592,11 @@ function drawLevel1ReefPlatforms(context, timeSeconds) {
 /**
  * Draws a translucent glass-like bridge section between reef platforms.
  */
-function drawTransparentBridge(context, bridge, isHighlighted) {
+function drawTransparentBridge(context, bridge, isHighlighted, isCompleted) {
   context.save();
   traceRoundedRect(context, bridge.x, bridge.y, bridge.width, bridge.height, 8);
 
+  const lit = isHighlighted || isCompleted;
   const glassGrad = context.createLinearGradient(
     bridge.x,
     bridge.y,
@@ -575,22 +605,22 @@ function drawTransparentBridge(context, bridge, isHighlighted) {
   );
   glassGrad.addColorStop(
     0,
-    isHighlighted ? "rgba(140, 250, 255, 0.28)" : "rgba(120, 244, 255, 0.16)"
+    lit ? "rgba(140, 250, 255, 0.28)" : "rgba(120, 244, 255, 0.16)"
   );
   glassGrad.addColorStop(0.5, "rgba(36, 230, 255, 0.06)");
   glassGrad.addColorStop(
     1,
-    isHighlighted ? "rgba(36, 230, 255, 0.24)" : "rgba(41, 121, 255, 0.14)"
+    lit ? "rgba(36, 230, 255, 0.24)" : "rgba(41, 121, 255, 0.14)"
   );
   context.fillStyle = glassGrad;
   context.fill();
 
-  context.strokeStyle = isHighlighted
+  context.strokeStyle = lit
     ? "rgba(140, 250, 255, 0.85)"
     : "rgba(110, 242, 255, 0.42)";
-  context.lineWidth = isHighlighted ? 1.8 : 1.2;
+  context.lineWidth = lit ? 1.8 : 1.2;
   context.shadowColor = "#24e6ff";
-  context.shadowBlur = isHighlighted ? 18 : 6;
+  context.shadowBlur = lit ? 18 : 6;
   context.stroke();
 
   // Subtle vertical glass segment ribs
@@ -828,10 +858,19 @@ function drawPolariscopeNode(context, node, index, isAligned) {
  */
 function drawLevel1ReefEnvironment(context, timeSeconds, alignment) {
   drawLevel1ReefPlatforms(context, timeSeconds);
-  for (const bridge of LEVEL1_SCENE.bridges) {
-    drawTransparentBridge(context, bridge, alignment.bothAligned);
-  }
-  drawStressLinePaths(context, timeSeconds, alignment.bothAligned);
+  LEVEL1_SCENE.bridges.forEach((bridge, index) => {
+    drawTransparentBridge(
+      context,
+      bridge,
+      alignment.bothAligned,
+      level1Progress.bridgeCompleted[index]
+    );
+  });
+  drawStressLinePaths(
+    context,
+    timeSeconds,
+    alignment.bothAligned || level1Progress.completedCount === LEVEL1_REQUIRED_BRIDGES
+  );
   LEVEL1_SCENE.polariscopes.forEach((node, index) => {
     drawPolariscopeNode(context, node, index, alignment.nodeAligned[index]);
   });
@@ -911,7 +950,41 @@ function renderPlayingScreen(context, timeSeconds) {
   context.fillText(`SECTOR: ${gameState.selectedLevel.toUpperCase()}`, 26, 26);
 
   if (level1Alignment) {
-    context.textAlign = "center";
+    // Progress indicator & completed bridge sections count
+    const barWidth = 128;
+    const barHeight = 8;
+    const barX = 335;
+    const barY = 22;
+
+    context.textAlign = "right";
+    context.fillStyle =
+      level1Progress.completedCount === LEVEL1_REQUIRED_BRIDGES
+        ? "#9effeb"
+        : "#d9f6ff";
+    context.fillText(
+      `BRIDGES: ${level1Progress.completedCount} / ${LEVEL1_REQUIRED_BRIDGES}`,
+      barX - 12,
+      26
+    );
+
+    traceRoundedRect(context, barX, barY, barWidth, barHeight, 4);
+    context.fillStyle = "rgba(36, 230, 255, 0.14)";
+    context.fill();
+    context.strokeStyle = "rgba(36, 230, 255, 0.35)";
+    context.lineWidth = 1;
+    context.stroke();
+
+    const fillWidth = Math.max(0, barWidth * level1Progress.totalProgress);
+    if (fillWidth > 0) {
+      traceRoundedRect(context, barX, barY, fillWidth, barHeight, 4);
+      context.fillStyle = "#24e6ff";
+      context.shadowColor = "#24e6ff";
+      context.shadowBlur = 10;
+      context.fill();
+      context.shadowBlur = 0;
+    }
+
+    context.textAlign = "left";
     context.fillStyle = level1Alignment.bothAligned
       ? "#9effeb"
       : "rgba(176, 204, 232, 0.75)";
@@ -919,7 +992,7 @@ function renderPlayingScreen(context, timeSeconds) {
       level1Alignment.bothAligned
         ? "STRESS LINES: ALIGNED"
         : "STRESS LINES: UNALIGNED",
-      CANVAS_WIDTH * 0.5,
+      barX + barWidth + 18,
       26
     );
   }
@@ -1001,6 +1074,50 @@ function updateLevel1Filters(dt) {
   const smoothing = 1 - Math.exp(-16 * dt);
   for (const filter of level1Filters) {
     filter.angle += (filter.targetAngle - filter.angle) * smoothing;
+  }
+
+  updateLevel1Progress(dt);
+}
+
+/**
+ * Tracks highlighted bridge stress lines and triggers LEVEL-COMPLETE when all are highlighted.
+ */
+function updateLevel1Progress(dt) {
+  const { bothAligned } = getLevel1AlignmentState();
+
+  if (bothAligned) {
+    const nextIndex = level1Progress.bridgeCompleted.findIndex((done) => !done);
+    if (nextIndex !== -1) {
+      level1Progress.bridgeCharge[nextIndex] = Math.min(
+        1,
+        level1Progress.bridgeCharge[nextIndex] + LEVEL1_BRIDGE_CHARGE_RATE * dt
+      );
+      if (level1Progress.bridgeCharge[nextIndex] >= 1) {
+        level1Progress.bridgeCompleted[nextIndex] = true;
+      }
+    }
+  } else {
+    for (let i = 0; i < LEVEL1_REQUIRED_BRIDGES; i += 1) {
+      if (!level1Progress.bridgeCompleted[i]) {
+        level1Progress.bridgeCharge[i] = Math.max(
+          0,
+          level1Progress.bridgeCharge[i] - 2.0 * dt
+        );
+      }
+    }
+  }
+
+  level1Progress.completedCount =
+    level1Progress.bridgeCompleted.filter(Boolean).length;
+  level1Progress.totalProgress =
+    (level1Progress.bridgeCharge[0] + level1Progress.bridgeCharge[1]) /
+    LEVEL1_REQUIRED_BRIDGES;
+
+  if (level1Progress.completedCount === LEVEL1_REQUIRED_BRIDGES) {
+    level1Progress.completionDelayTimer += dt;
+    if (level1Progress.completionDelayTimer >= 0.35) {
+      transitionToState(GAME_STATES.LEVEL_COMPLETE);
+    }
   }
 }
 
