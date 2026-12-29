@@ -173,16 +173,39 @@ const LEVEL_CONFIGS = Object.freeze({
     id: 7,
     name: "Midnight Reef",
     difficulty: "Intense",
-    description: "Narrow polarization windows amidst surging midnight eddies.",
+    description: "6 interconnected polariscopes, bridge-specific alignments, tide barriers & crystal balance.",
     mechanism: {
       bridgeCount: 4,
-      polariscopeTargetsDeg: [50, 140],
-      initialAnglesDeg: [100, 15],
-      toleranceDeg: 5,
+      polariscopeTargetsDeg: [15, 55, 95, 135, 40, 165],
+      initialAnglesDeg: [110, 140, 20, 45, 125, 80],
+      toleranceDeg: 6,
       chargeRate: 0.9,
       beamTiltMax: 0.33,
+      beamTiltSpeed: 1.2,
       currentTorque: 0.19,
+      crystalSlideGravity: 560,
+      crystalDrag: 2.3,
+      stabilityThreshold: 0.65,
       requireCrystalCentered: true,
+      revealHiddenStressLines: true,
+      bridgeRequiredNodes: [
+        [0, 1],
+        [1, 2],
+        [3, 4],
+        [4, 5],
+      ],
+      polariscopes: [
+        { label: "N1", x: 115, y: 318, baseY: 370, radius: 19, phase: 0 },
+        { label: "N2", x: 235, y: 190, baseY: 358, radius: 19, phase: 0.5 },
+        { label: "N3", x: 355, y: 270, baseY: 358, radius: 19, phase: 1.0 },
+        { label: "N4", x: 645, y: 270, baseY: 358, radius: 19, phase: 1.5 },
+        { label: "N5", x: 765, y: 190, baseY: 358, radius: 19, phase: 2.0 },
+        { label: "N6", x: 885, y: 318, baseY: 370, radius: 19, phase: 2.5 },
+      ],
+      tideBarriers: [
+        { centerX: 235, rangeX: 110, y: 286, width: 48, height: 118, speed: 1.15, phase: 0 },
+        { centerX: 765, rangeX: 110, y: 286, width: 48, height: 118, speed: 1.05, phase: Math.PI * 0.7 },
+      ],
     },
   },
   8: {
@@ -1211,15 +1234,14 @@ function drawInterconnectedNetwork(context, timeSeconds, alignment, levelConfig)
   const nodes = getActivePolariscopes();
   if (nodes.length < 4) return;
 
-  const leftPairAligned = alignment.nodeAligned[0] && alignment.nodeAligned[1];
-  const rightPairAligned = alignment.nodeAligned[2] && alignment.nodeAligned[3];
-  const centerPairAligned = alignment.nodeAligned[1] && alignment.nodeAligned[2];
-
-  const links = [
-    { from: nodes[0], to: nodes[1], revealed: leftPairAligned },
-    { from: nodes[1], to: nodes[2], revealed: centerPairAligned },
-    { from: nodes[2], to: nodes[3], revealed: rightPairAligned },
-  ];
+  const links = [];
+  for (let i = 0; i < nodes.length - 1; i += 1) {
+    links.push({
+      from: nodes[i],
+      to: nodes[i + 1],
+      revealed: alignment.nodeAligned[i] && alignment.nodeAligned[i + 1],
+    });
+  }
 
   for (const link of links) {
     context.save();
@@ -1592,12 +1614,9 @@ function drawLevel1ReefEnvironment(context, timeSeconds, alignment, levelConfig)
   const shiftHint = levelConfig.mechanism.movingBridges
     ? ` • Bridge Shift: ${Math.max(0, levelConfig.mechanism.shiftInterval - bridgeShiftState.timer).toFixed(1)}s`
     : "";
+  const nodeCount = getActivePolariscopes().length;
   const nodeSwitchHint =
-    getActivePolariscopes().length >= 4
-      ? "1-4/Tab Switch"
-      : getActivePolariscopes().length === 3
-        ? "1-3/Tab Switch"
-        : "1/2 Switch";
+    nodeCount > 2 ? `1-${nodeCount}/Tab Switch` : "1/2 Switch";
   context.fillText(
     `Drag/Scroll Filter or Beam • A/D Rotate • ${nodeSwitchHint} • W/S or ↑/↓ Tilt Beam${stabilityHint}${shiftHint}`,
     CANVAS_WIDTH * 0.5,
@@ -1938,7 +1957,7 @@ function updateTiltingBeamAndCrystals(dt, timeSeconds) {
 function updateLevel1Progress(dt) {
   const { mechanism } = getCurrentLevelConfig();
   const requiredBridges = mechanism.bridgeCount;
-  const { bothAligned } = getLevel1AlignmentState();
+  const { bothAligned, nodeAligned } = getLevel1AlignmentState();
 
   const maxOffset = LEVEL1_BEAM.halfLength - LEVEL1_BEAM.crystalMargin;
   const stabilityLimit = mechanism.stabilityThreshold || 0.72;
@@ -1946,8 +1965,28 @@ function updateLevel1Progress(dt) {
     !mechanism.requireCrystalCentered ||
     Math.abs(level1Crystals.offset) / maxOffset <= stabilityLimit;
 
-  if (bothAligned && crystalStable) {
-    const bridges = getActiveLevelBridges(requiredBridges);
+  const bridges = getActiveLevelBridges(requiredBridges);
+  if (mechanism.bridgeRequiredNodes) {
+    for (let i = 0; i < requiredBridges; i += 1) {
+      if (level1Progress.bridgeCompleted[i]) continue;
+      const reqIndices = mechanism.bridgeRequiredNodes[i] || [];
+      const reqAligned = reqIndices.every((idx) => nodeAligned[idx]);
+      if (reqAligned && crystalStable && !isBridgeBlockedByBarrier(bridges[i])) {
+        level1Progress.bridgeCharge[i] = Math.min(
+          1,
+          level1Progress.bridgeCharge[i] + mechanism.chargeRate * dt
+        );
+        if (level1Progress.bridgeCharge[i] >= 1) {
+          level1Progress.bridgeCompleted[i] = true;
+        }
+      } else {
+        level1Progress.bridgeCharge[i] = Math.max(
+          0,
+          level1Progress.bridgeCharge[i] - 2.0 * dt
+        );
+      }
+    }
+  } else if (bothAligned && crystalStable) {
     const nextIndex = level1Progress.bridgeCompleted.findIndex((done) => !done);
     if (nextIndex !== -1 && !isBridgeBlockedByBarrier(bridges[nextIndex])) {
       level1Progress.bridgeCharge[nextIndex] = Math.min(
@@ -2274,7 +2313,7 @@ function initGameUI() {
     }
 
     if (gameState.current === GAME_STATES.PLAYING) {
-      if (key === "1" || key === "2" || key === "3" || key === "4") {
+      if (/^[1-6]$/.test(key)) {
         const idx = Number(key) - 1;
         if (idx < getActivePolariscopes().length) {
           level1Input.selectedFilterIndex = idx;
