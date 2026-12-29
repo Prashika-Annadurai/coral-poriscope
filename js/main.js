@@ -143,16 +143,30 @@ const LEVEL_CONFIGS = Object.freeze({
     id: 6,
     name: "Thermal Vent",
     difficulty: "Intense",
-    description: "Four bridge spans and rising thermal gusts test your balance.",
+    description: "Faster calcifying tide barriers sweep across 4 bridges and 3 polariscopes.",
     mechanism: {
       bridgeCount: 4,
-      polariscopeTargetsDeg: [20, 110],
-      initialAnglesDeg: [155, 60],
+      polariscopeTargetsDeg: [20, 110, 155],
+      initialAnglesDeg: [145, 35, 70],
       toleranceDeg: 5.5,
       chargeRate: 0.95,
-      beamTiltMax: 0.32,
+      beamTiltMax: 0.33,
+      beamTiltSpeed: 1.15,
       currentTorque: 0.16,
+      crystalSlideGravity: 540,
+      crystalDrag: 2.4,
+      stabilityThreshold: 0.68,
       requireCrystalCentered: true,
+      polariscopes: [
+        { label: "NODE 01", x: 185, y: 318, baseY: 370, radius: 22, phase: 0 },
+        { label: "NODE 02", x: 340, y: 318, baseY: 358, radius: 22, phase: 0.9 },
+        { label: "NODE 03", x: 815, y: 318, baseY: 370, radius: 22, phase: 1.8 },
+      ],
+      tideBarriers: [
+        { centerX: 255, rangeX: 95, y: 286, width: 50, height: 118, speed: 1.35, phase: 0 },
+        { centerX: 640, rangeX: 70, y: 286, width: 46, height: 118, speed: 1.25, phase: 1.1 },
+        { centerX: 790, rangeX: 65, y: 286, width: 50, height: 118, speed: 1.45, phase: 2.3 },
+      ],
     },
   },
   7: {
@@ -250,6 +264,17 @@ function isNodeBlockedByBarrier(nodeIndex) {
       node.x - pad <= b.x + b.width &&
       node.y + pad >= b.y &&
       node.y - pad <= b.y + b.height
+  );
+}
+
+function isBridgeBlockedByBarrier(bridge) {
+  if (activeTideBarriers.length === 0) return false;
+  return activeTideBarriers.some(
+    (b) =>
+      bridge.x < b.x + b.width &&
+      bridge.x + bridge.width > b.x &&
+      bridge.y < b.y + b.height &&
+      bridge.y + bridge.height > b.y
   );
 }
 
@@ -890,11 +915,11 @@ function drawLevel1ReefPlatforms(context, timeSeconds) {
 /**
  * Draws a translucent glass-like bridge section between reef platforms.
  */
-function drawTransparentBridge(context, bridge, isHighlighted, isCompleted) {
+function drawTransparentBridge(context, bridge, isHighlighted, isCompleted, isBlocked) {
   context.save();
   traceRoundedRect(context, bridge.x, bridge.y, bridge.width, bridge.height, 8);
 
-  const lit = isHighlighted || isCompleted;
+  const lit = (isHighlighted || isCompleted) && !isBlocked;
   const glassGrad = context.createLinearGradient(
     bridge.x,
     bridge.y,
@@ -903,21 +928,31 @@ function drawTransparentBridge(context, bridge, isHighlighted, isCompleted) {
   );
   glassGrad.addColorStop(
     0,
-    lit ? "rgba(140, 250, 255, 0.28)" : "rgba(120, 244, 255, 0.16)"
+    isBlocked
+      ? "rgba(180, 200, 220, 0.24)"
+      : lit
+        ? "rgba(140, 250, 255, 0.28)"
+        : "rgba(120, 244, 255, 0.16)"
   );
   glassGrad.addColorStop(0.5, "rgba(36, 230, 255, 0.06)");
   glassGrad.addColorStop(
     1,
-    lit ? "rgba(36, 230, 255, 0.24)" : "rgba(41, 121, 255, 0.14)"
+    isBlocked
+      ? "rgba(120, 150, 180, 0.2)"
+      : lit
+        ? "rgba(36, 230, 255, 0.24)"
+        : "rgba(41, 121, 255, 0.14)"
   );
   context.fillStyle = glassGrad;
   context.fill();
 
-  context.strokeStyle = lit
-    ? "rgba(140, 250, 255, 0.85)"
-    : "rgba(110, 242, 255, 0.42)";
+  context.strokeStyle = isBlocked
+    ? "rgba(190, 220, 238, 0.55)"
+    : lit
+      ? "rgba(140, 250, 255, 0.85)"
+      : "rgba(110, 242, 255, 0.42)";
   context.lineWidth = lit ? 1.8 : 1.2;
-  context.shadowColor = "#24e6ff";
+  context.shadowColor = isBlocked ? "#9ad8f0" : "#24e6ff";
   context.shadowBlur = lit ? 18 : 6;
   context.stroke();
 
@@ -1523,7 +1558,8 @@ function drawLevel1ReefEnvironment(context, timeSeconds, alignment, levelConfig)
       context,
       bridge,
       alignment.bothAligned,
-      level1Progress.bridgeCompleted[index]
+      level1Progress.bridgeCompleted[index],
+      isBridgeBlockedByBarrier(bridge)
     );
   });
   drawStressLinePaths(
@@ -1911,8 +1947,9 @@ function updateLevel1Progress(dt) {
     Math.abs(level1Crystals.offset) / maxOffset <= stabilityLimit;
 
   if (bothAligned && crystalStable) {
+    const bridges = getActiveLevelBridges(requiredBridges);
     const nextIndex = level1Progress.bridgeCompleted.findIndex((done) => !done);
-    if (nextIndex !== -1) {
+    if (nextIndex !== -1 && !isBridgeBlockedByBarrier(bridges[nextIndex])) {
       level1Progress.bridgeCharge[nextIndex] = Math.min(
         1,
         level1Progress.bridgeCharge[nextIndex] + mechanism.chargeRate * dt
