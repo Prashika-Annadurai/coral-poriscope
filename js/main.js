@@ -44,6 +44,8 @@ const level1Input = {
   hoveredFilterIndex: null,
   draggingFilterIndex: null,
   dragLastPointerAngle: 0,
+  hoveredBeam: false,
+  draggingBeam: false,
   keysDown: new Set(),
   lastTimestamp: 0,
 };
@@ -229,6 +231,8 @@ function transitionToState(nextState, options = {}) {
   gameState.hoveredButtonId = null;
   level1Input.hoveredFilterIndex = null;
   level1Input.draggingFilterIndex = null;
+  level1Input.hoveredBeam = false;
+  level1Input.draggingBeam = false;
   level1Input.keysDown.clear();
   canvas.style.cursor = "default";
 
@@ -939,24 +943,79 @@ function drawTiltingBeamAndCrystals(context, timeSeconds) {
   context.fillRect(-halfLength + 4, -thickness * 0.5 - 3, 4, thickness + 6);
   context.fillRect(halfLength - 8, -thickness * 0.5 - 3, 4, thickness + 6);
 
-  // Fragile glowing crystal payload resting on top of the beam
+  // Fragile glowing crystal payload stability assessment
   const maxOffset = halfLength - crystalMargin;
   const edgeRatio = Math.min(1, Math.abs(level1Crystals.offset) / maxOffset);
-  const isNearEdge = edgeRatio > 0.72;
-  const pulse = 0.8 + 0.2 * Math.sin(timeSeconds * 3.2);
+  const isDrifting = edgeRatio > 0.4 && edgeRatio <= 0.72;
+  const isUnstable = edgeRatio > 0.72;
+  const pulse = 0.8 + 0.2 * Math.sin(timeSeconds * (isUnstable ? 8.5 : 3.2));
 
-  const primaryGlow = isNearEdge ? "#ff9e7d" : "#24e6ff";
-  const crystalFill = isNearEdge
-    ? `rgba(255, 198, 170, ${0.85 * pulse})`
-    : `rgba(170, 250, 255, ${0.88 * pulse})`;
-  const crystalEdge = isNearEdge ? "#ffd4bf" : "#d9f6ff";
+  const primaryGlow = isUnstable
+    ? "#ff5e6c"
+    : isDrifting
+      ? "#ffd166"
+      : "#24e6ff";
+  const crystalFill = isUnstable
+    ? `rgba(255, 138, 148, ${0.9 * pulse})`
+    : isDrifting
+      ? `rgba(255, 224, 150, ${0.88 * pulse})`
+      : `rgba(170, 250, 255, ${0.88 * pulse})`;
+  const crystalEdge = isUnstable
+    ? "#ffd2d6"
+    : isDrifting
+      ? "#fff0c2"
+      : "#d9f6ff";
 
-  context.translate(level1Crystals.offset, -thickness * 0.5);
+  // Center target balance zone marker on the beam
+  context.save();
+  context.strokeStyle =
+    !isDrifting && !isUnstable
+      ? "rgba(109, 242, 255, 0.7)"
+      : "rgba(109, 242, 255, 0.28)";
+  context.lineWidth = 1.5;
+  context.beginPath();
+  context.moveTo(-24, -thickness * 0.5 - 4);
+  context.lineTo(-24, thickness * 0.5 + 4);
+  context.moveTo(24, -thickness * 0.5 - 4);
+  context.lineTo(24, thickness * 0.5 + 4);
+  context.stroke();
+
+  // Edge danger glow on the side the crystal is sliding toward
+  if (isDrifting || isUnstable) {
+    const dir = Math.sign(level1Crystals.offset) || 1;
+    context.beginPath();
+    context.arc(dir * (halfLength - 6), 0, isUnstable ? 12 : 8, 0, Math.PI * 2);
+    context.fillStyle = isUnstable
+      ? `rgba(255, 94, 108, ${0.35 + 0.25 * pulse})`
+      : "rgba(255, 209, 102, 0.25)";
+    context.fill();
+  }
+  context.restore();
+
+  const jitterX = isUnstable ? Math.sin(timeSeconds * 42) * 1.4 : 0;
+  context.translate(level1Crystals.offset + jitterX, -thickness * 0.5);
   context.rotate(level1Crystals.lean);
+
+  // Unstable pulsing warning halo around the crystal payload
+  if (isUnstable) {
+    context.save();
+    context.beginPath();
+    context.arc(0, -14, 24 + 3 * pulse, 0, Math.PI * 2);
+    context.strokeStyle = `rgba(255, 94, 108, ${0.45 + 0.4 * pulse})`;
+    context.lineWidth = 1.8;
+    context.setLineDash([4, 4]);
+    context.stroke();
+    context.setLineDash([]);
+    context.restore();
+  }
 
   // Crystal cradle base
   traceRoundedRect(context, -16, -4, 32, 5, 2.5);
-  context.fillStyle = "rgba(36, 230, 255, 0.45)";
+  context.fillStyle = isUnstable
+    ? "rgba(255, 110, 124, 0.55)"
+    : isDrifting
+      ? "rgba(255, 209, 102, 0.45)"
+      : "rgba(36, 230, 255, 0.45)";
   context.fill();
 
   // Three faceted fragile glowing crystals
@@ -981,7 +1040,7 @@ function drawTiltingBeamAndCrystals(context, timeSeconds) {
 
     context.fillStyle = crystalFill;
     context.shadowColor = primaryGlow;
-    context.shadowBlur = 16;
+    context.shadowBlur = isUnstable ? 22 : 16;
     context.fill();
 
     context.shadowBlur = 0;
@@ -999,6 +1058,23 @@ function drawTiltingBeamAndCrystals(context, timeSeconds) {
     context.restore();
   }
 
+  context.restore();
+
+  // Crystal stability status label above the beam
+  context.save();
+  context.font = "600 11px 'Segoe UI', system-ui, sans-serif";
+  context.textAlign = "center";
+  context.fillStyle = isUnstable
+    ? "#ff7a85"
+    : isDrifting
+      ? "#ffd166"
+      : "rgba(158, 255, 235, 0.88)";
+  const statusText = isUnstable
+    ? "CRYSTAL: UNSTABLE!"
+    : isDrifting
+      ? "CRYSTAL: DRIFTING"
+      : "CRYSTAL: CENTERED";
+  context.fillText(statusText, pivotX, pivotY - 52);
   context.restore();
 }
 
@@ -1031,7 +1107,7 @@ function drawLevel1ReefEnvironment(context, timeSeconds, alignment) {
   context.font = "500 12px 'Segoe UI', system-ui, sans-serif";
   context.textAlign = "center";
   context.fillText(
-    "Drag/Scroll Filter • A/D or ←/→ Rotate • 1/2 Switch • W/S or ↑/↓ Tilt Beam",
+    "Drag/Scroll Filter or Beam • A/D Rotate • 1/2 Switch • W/S or ↑/↓ Tilt Beam",
     CANVAS_WIDTH * 0.5,
     476
   );
@@ -1403,6 +1479,36 @@ function normalizeAngleDelta(delta) {
   return wrapped;
 }
 
+function isPointOnTiltingBeam(point) {
+  if (
+    gameState.current !== GAME_STATES.PLAYING ||
+    gameState.selectedLevelId !== 1
+  ) {
+    return false;
+  }
+  const dx = point.x - LEVEL1_BEAM.pivotX;
+  const dy = point.y - LEVEL1_BEAM.pivotY;
+  const cos = Math.cos(-level1Beam.angle);
+  const sin = Math.sin(-level1Beam.angle);
+  const localX = dx * cos - dy * sin;
+  const localY = dx * sin + dy * cos;
+  return (
+    Math.abs(localX) <= LEVEL1_BEAM.halfLength + 16 &&
+    Math.abs(localY) <= 32
+  );
+}
+
+function setBeamTargetFromPoint(point) {
+  const dx = point.x - LEVEL1_BEAM.pivotX;
+  const dy = point.y - LEVEL1_BEAM.pivotY;
+  const sideSign = dx >= 0 ? 1 : -1;
+  const rawAngle = Math.atan2(dy, Math.max(30, Math.abs(dx))) * sideSign;
+  level1Beam.targetAngle = Math.max(
+    -LEVEL1_BEAM.maxTilt,
+    Math.min(LEVEL1_BEAM.maxTilt, rawAngle)
+  );
+}
+
 /**
  * Initializes Main Menu UI, canvas interactions, and keyboard state shortcuts.
  */
@@ -1458,6 +1564,10 @@ function initGameUI() {
         point.x - node.x
       );
       canvas.style.cursor = "grabbing";
+    } else if (isPointOnTiltingBeam(point)) {
+      level1Input.draggingBeam = true;
+      setBeamTargetFromPoint(point);
+      canvas.style.cursor = "grabbing";
     }
   });
 
@@ -1478,13 +1588,20 @@ function initGameUI() {
       return;
     }
 
+    if (level1Input.draggingBeam) {
+      setBeamTargetFromPoint(point);
+      canvas.style.cursor = "grabbing";
+      return;
+    }
+
     const filterIndex = findPolariscopeAtPoint(point);
     level1Input.hoveredFilterIndex = filterIndex !== -1 ? filterIndex : null;
+    level1Input.hoveredBeam = filterIndex === -1 && isPointOnTiltingBeam(point);
 
     const hit = findButtonAtPoint(point);
     gameState.hoveredButtonId = hit ? hit.id : null;
 
-    if (filterIndex !== -1) {
+    if (filterIndex !== -1 || level1Input.hoveredBeam) {
       canvas.style.cursor = "grab";
     } else if (hit) {
       canvas.style.cursor = "pointer";
@@ -1494,17 +1611,21 @@ function initGameUI() {
   });
 
   window.addEventListener("mouseup", () => {
-    if (level1Input.draggingFilterIndex !== null) {
+    if (level1Input.draggingFilterIndex !== null || level1Input.draggingBeam) {
       level1Input.draggingFilterIndex = null;
+      level1Input.draggingBeam = false;
       canvas.style.cursor =
-        level1Input.hoveredFilterIndex !== null ? "grab" : "default";
+        level1Input.hoveredFilterIndex !== null || level1Input.hoveredBeam
+          ? "grab"
+          : "default";
     }
   });
 
   canvas.addEventListener("mouseleave", () => {
     gameState.hoveredButtonId = null;
     level1Input.hoveredFilterIndex = null;
-    if (level1Input.draggingFilterIndex === null) {
+    level1Input.hoveredBeam = false;
+    if (level1Input.draggingFilterIndex === null && !level1Input.draggingBeam) {
       canvas.style.cursor = "default";
     }
   });
@@ -1520,6 +1641,15 @@ function initGameUI() {
       }
       event.preventDefault();
       const point = getCanvasPoint(event);
+      if (isPointOnTiltingBeam(point)) {
+        const tiltStep = Math.sign(event.deltaY) * 0.045;
+        level1Beam.targetAngle = Math.max(
+          -LEVEL1_BEAM.maxTilt,
+          Math.min(LEVEL1_BEAM.maxTilt, level1Beam.targetAngle + tiltStep)
+        );
+        return;
+      }
+
       const hoveredIndex = findPolariscopeAtPoint(point);
       const targetIndex =
         hoveredIndex !== -1 ? hoveredIndex : level1Input.selectedFilterIndex;
@@ -1619,6 +1749,7 @@ function initGameUI() {
   window.addEventListener("blur", () => {
     level1Input.keysDown.clear();
     level1Input.draggingFilterIndex = null;
+    level1Input.draggingBeam = false;
   });
 }
 
