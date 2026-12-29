@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ATOLL CURRENT</title>
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+  <!-- Full-screen bioluminescent reef ambient backdrop -->
+  <div class="ocean-backdrop" aria-hidden="true">
+    <div class="water-caustics"></div>
+    <div class="reef-glow reef-glow--left"></div>
+    <div class="reef-glow reef-glow--right"></div>
+    <div class="reef-glow reef-glow--center"></div>
+    <div class="reef-silhouette"></div>
+  </div>
+
+  <!-- Centered game layout -->
+  <main class="game-shell">
+    <header class="game-header">
+      <h1 class="game-title">ATOLL CURRENT</h1>
+    </header>
+
+    <div class="canvas-frame">
+      <canvas
+        id="gameCanvas"
+        width="1000"
+        height="600"
+        aria-label="Atoll Current game canvas"
+      ></canvas>
+
+      <!-- Main Menu Overlay -->
+      <section id="mainMenu" class="menu-overlay" aria-label="Main Menu">
+        <div class="menu-panel">
+          <p class="menu-kicker">DEEP REEF EXPEDITION</p>
+          <h2 class="menu-heading">ATOLL CURRENT</h2>
+          <p class="menu-subtitle">Navigate the luminous currents of the abyssal reef</p>
+
+          <nav class="menu-actions" aria-label="Game menu">
+            <button id="btnPlay" class="menu-btn menu-btn--primary" type="button">
+              <span class="menu-btn__glow" aria-hidden="true"></span>
+              <span class="menu-btn__label">Play</span>
+            </button>
+            <button id="btnLevels" class="menu-btn" type="button">
+              <span class="menu-btn__glow" aria-hidden="true"></span>
+              <span class="menu-btn__label">Level Selection</span>
+            </button>
+            <button id="btnHowToPlay" class="menu-btn" type="button">
+              <span class="menu-btn__glow" aria-hidden="true"></span>
+              <span class="menu-btn__label">How to Play</span>
+            </button>
+          </nav>
+
+          <p id="menuStatus" class="menu-status" role="status" aria-live="polite"></p>
+        </div>
+
+        <!-- Level Selection Sub-panel (UI preview only) -->
+        <div id="levelsPanel" class="sub-panel" hidden>
+          <div class="sub-panel__header">
+            <h3 class="sub-panel__title">Level Selection</h3>
+            <p class="sub-panel__desc">Choose a reef sector to explore</p>
+          </div>
+
+          <div class="level-grid">
+            <button class="level-card" type="button" data-level="Sunlit Lagoon">
+              <span class="level-card__tag">Sector 01</span>
+              <strong class="level-card__name">Sunlit Lagoon</strong>
+              <span class="level-card__meta">Calm currents &bull; Shallow coral</span>
+            </button>
+            <button class="level-card" type="button" data-level="Luminous Trench">
+              <span class="level-card__tag">Sector 02</span>
+              <strong class="level-card__name">Luminous Trench</strong>
+              <span class="level-card__meta">Drifting spores &bull; Mid-depth</span>
+            </button>
+            <button class="level-card" type="button" data-level="Abyssal Atoll">
+              <span class="level-card__tag">Sector 03</span>
+              <strong class="level-card__name">Abyssal Atoll</strong>
+              <span class="level-card__meta">Strong currents &bull; Deep reef</span>
+            </button>
+          </div>
+
+          <button class="menu-btn menu-btn--back" type="button" data-back>
+            <span class="menu-btn__label">Back to Menu</span>
+          </button>
+        </div>
+
+        <!-- How to Play Sub-panel -->
+        <div id="howToPlayPanel" class="sub-panel" hidden>
+          <div class="sub-panel__header">
+            <h3 class="sub-panel__title">How to Play</h3>
+            <p class="sub-panel__desc">Expedition briefing</p>
+          </div>
+
+          <ul class="guide-list">
+            <li class="guide-item">
+              <span class="guide-item__badge">Move</span>
+              <span>Guide your vessel smoothly through bioluminescent reef currents.</span>
+            </li>
+            <li class="guide-item">
+              <span class="guide-item__badge">Currents</span>
+              <span>Ride glowing cyan streams to conserve energy and gain momentum.</span>
+            </li>
+            <li class="guide-item">
+              <span class="guide-item__badge">Explore</span>
+              <span>Discover hidden coral sanctuaries across deeper ocean sectors.</span>
+            </li>
+          </ul>
+
+          <button class="menu-btn menu-btn--back" type="button" data-back>
+            <span class="menu-btn__label">Back to Menu</span>
+          </button>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <script src="js/main.js"></script>
+</body>
+</html>
