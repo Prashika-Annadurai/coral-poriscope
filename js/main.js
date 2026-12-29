@@ -64,6 +64,28 @@ const level1Progress = {
   completionDelayTimer: 0,
 };
 
+const LEVEL1_BEAM = Object.freeze({
+  pivotX: 500,
+  pivotY: 308,
+  baseY: 356,
+  halfLength: 105,
+  thickness: 10,
+  maxTilt: 0.28, // ~16 degrees
+  crystalMargin: 24,
+});
+
+const level1Beam = {
+  angle: 0,
+  targetAngle: 0,
+  angularVelocity: 0,
+};
+
+const level1Crystals = {
+  offset: 0,
+  velocity: 0,
+  lean: 0,
+};
+
 function resetLevel1State() {
   level1Filters[0].angle = 0.35;
   level1Filters[0].targetAngle = 0.35;
@@ -76,6 +98,14 @@ function resetLevel1State() {
   level1Progress.completedCount = 0;
   level1Progress.totalProgress = 0;
   level1Progress.completionDelayTimer = 0;
+
+  level1Beam.angle = 0;
+  level1Beam.targetAngle = 0;
+  level1Beam.angularVelocity = 0;
+
+  level1Crystals.offset = 0;
+  level1Crystals.velocity = 0;
+  level1Crystals.lean = 0;
 }
 
 /**
@@ -854,6 +884,125 @@ function drawPolariscopeNode(context, node, index, isAligned) {
 }
 
 /**
+ * Draws the tilting balance beam and fragile glowing crystal payload on the center atoll.
+ */
+function drawTiltingBeamAndCrystals(context, timeSeconds) {
+  const { pivotX, pivotY, baseY, halfLength, thickness, crystalMargin } =
+    LEVEL1_BEAM;
+
+  // Fulcrum pedestal anchored on the center coral platform
+  context.save();
+  context.strokeStyle = "rgba(36, 230, 255, 0.48)";
+  context.lineWidth = 3.5;
+  context.beginPath();
+  context.moveTo(pivotX - 10, baseY);
+  context.lineTo(pivotX, pivotY + 4);
+  context.lineTo(pivotX + 10, baseY);
+  context.stroke();
+
+  context.beginPath();
+  context.arc(pivotX, pivotY, 6, 0, Math.PI * 2);
+  context.fillStyle = "#6df2ff";
+  context.shadowColor = "#24e6ff";
+  context.shadowBlur = 12;
+  context.fill();
+  context.restore();
+
+  // Tilting beam
+  context.save();
+  context.translate(pivotX, pivotY);
+  context.rotate(level1Beam.angle);
+
+  traceRoundedRect(
+    context,
+    -halfLength,
+    -thickness * 0.5,
+    halfLength * 2,
+    thickness,
+    5
+  );
+  const beamGrad = context.createLinearGradient(0, -thickness, 0, thickness);
+  beamGrad.addColorStop(0, "rgba(130, 246, 255, 0.34)");
+  beamGrad.addColorStop(1, "rgba(24, 96, 156, 0.42)");
+  context.fillStyle = beamGrad;
+  context.fill();
+
+  context.strokeStyle = "rgba(110, 242, 255, 0.72)";
+  context.lineWidth = 1.4;
+  context.shadowColor = "#24e6ff";
+  context.shadowBlur = 12;
+  context.stroke();
+
+  // Subtle end-stop caps on the beam
+  context.shadowBlur = 0;
+  context.fillStyle = "rgba(140, 248, 255, 0.65)";
+  context.fillRect(-halfLength + 4, -thickness * 0.5 - 3, 4, thickness + 6);
+  context.fillRect(halfLength - 8, -thickness * 0.5 - 3, 4, thickness + 6);
+
+  // Fragile glowing crystal payload resting on top of the beam
+  const maxOffset = halfLength - crystalMargin;
+  const edgeRatio = Math.min(1, Math.abs(level1Crystals.offset) / maxOffset);
+  const isNearEdge = edgeRatio > 0.72;
+  const pulse = 0.8 + 0.2 * Math.sin(timeSeconds * 3.2);
+
+  const primaryGlow = isNearEdge ? "#ff9e7d" : "#24e6ff";
+  const crystalFill = isNearEdge
+    ? `rgba(255, 198, 170, ${0.85 * pulse})`
+    : `rgba(170, 250, 255, ${0.88 * pulse})`;
+  const crystalEdge = isNearEdge ? "#ffd4bf" : "#d9f6ff";
+
+  context.translate(level1Crystals.offset, -thickness * 0.5);
+  context.rotate(level1Crystals.lean);
+
+  // Crystal cradle base
+  traceRoundedRect(context, -16, -4, 32, 5, 2.5);
+  context.fillStyle = "rgba(36, 230, 255, 0.45)";
+  context.fill();
+
+  // Three faceted fragile glowing crystals
+  const shards = [
+    { x: -9, w: 7, h: 19, tilt: -0.22 },
+    { x: 0, w: 9, h: 28, tilt: 0 },
+    { x: 9, w: 7, h: 17, tilt: 0.24 },
+  ];
+
+  for (const shard of shards) {
+    context.save();
+    context.translate(shard.x, -2);
+    context.rotate(shard.tilt);
+
+    context.beginPath();
+    context.moveTo(0, -shard.h);
+    context.lineTo(shard.w * 0.55, -shard.h * 0.35);
+    context.lineTo(shard.w * 0.42, 0);
+    context.lineTo(-shard.w * 0.42, 0);
+    context.lineTo(-shard.w * 0.55, -shard.h * 0.35);
+    context.closePath();
+
+    context.fillStyle = crystalFill;
+    context.shadowColor = primaryGlow;
+    context.shadowBlur = 16;
+    context.fill();
+
+    context.shadowBlur = 0;
+    context.strokeStyle = crystalEdge;
+    context.lineWidth = 1;
+    context.stroke();
+
+    // Inner facet highlight
+    context.beginPath();
+    context.moveTo(0, -shard.h + 3);
+    context.lineTo(0, -2);
+    context.strokeStyle = "rgba(255, 255, 255, 0.55)";
+    context.lineWidth = 0.8;
+    context.stroke();
+    context.restore();
+  }
+
+  context.restore();
+}
+
+/**
  * Renders the complete single-screen Level 1 reef environment.
  */
 function drawLevel1ReefEnvironment(context, timeSeconds, alignment) {
@@ -871,17 +1020,18 @@ function drawLevel1ReefEnvironment(context, timeSeconds, alignment) {
     timeSeconds,
     alignment.bothAligned || level1Progress.completedCount === LEVEL1_REQUIRED_BRIDGES
   );
+  drawTiltingBeamAndCrystals(context, timeSeconds);
   LEVEL1_SCENE.polariscopes.forEach((node, index) => {
     drawPolariscopeNode(context, node, index, alignment.nodeAligned[index]);
   });
 
-  // Subtle filter control hint
+  // Subtle filter & beam control hint
   context.save();
   context.fillStyle = "rgba(184, 232, 255, 0.72)";
   context.font = "500 12px 'Segoe UI', system-ui, sans-serif";
   context.textAlign = "center";
   context.fillText(
-    "Drag or Scroll on a Polariscope • A/D or ←/→ Rotate • 1/2 or Tab Switch Filter",
+    "Drag/Scroll Filter • A/D or ←/→ Rotate • 1/2 Switch • W/S or ↑/↓ Tilt Beam",
     CANVAS_WIDTH * 0.5,
     476
   );
@@ -1076,7 +1226,56 @@ function updateLevel1Filters(dt) {
     filter.angle += (filter.targetAngle - filter.angle) * smoothing;
   }
 
+  updateTiltingBeamAndCrystals(dt);
   updateLevel1Progress(dt);
+}
+
+/**
+ * Updates the tilting beam and fragile crystal payload physics.
+ * Remains completely stable initially until the beam is tilted.
+ */
+function updateTiltingBeamAndCrystals(dt) {
+  let tiltInput = 0;
+  if (level1Input.keysDown.has("w") || level1Input.keysDown.has("arrowup")) {
+    tiltInput -= 1;
+  }
+  if (level1Input.keysDown.has("s") || level1Input.keysDown.has("arrowdown")) {
+    tiltInput += 1;
+  }
+
+  if (tiltInput !== 0) {
+    level1Beam.targetAngle = Math.max(
+      -LEVEL1_BEAM.maxTilt,
+      Math.min(LEVEL1_BEAM.maxTilt, level1Beam.targetAngle + tiltInput * 0.9 * dt)
+    );
+  }
+
+  // Smooth spring-damped rotational response on the beam
+  const springForce = (level1Beam.targetAngle - level1Beam.angle) * 28;
+  level1Beam.angularVelocity =
+    (level1Beam.angularVelocity + springForce * dt) * Math.exp(-7.5 * dt);
+  level1Beam.angle += level1Beam.angularVelocity * dt;
+
+  // Crystal payload slides naturally along the beam slope under underwater gravity/drag
+  const slopeAccel = 420 * Math.sin(level1Beam.angle);
+  level1Crystals.velocity =
+    (level1Crystals.velocity + slopeAccel * dt) * Math.exp(-2.8 * dt);
+  level1Crystals.offset += level1Crystals.velocity * dt;
+
+  const maxOffset = LEVEL1_BEAM.halfLength - LEVEL1_BEAM.crystalMargin;
+  if (level1Crystals.offset > maxOffset) {
+    level1Crystals.offset = maxOffset;
+    level1Crystals.velocity *= -0.35;
+  } else if (level1Crystals.offset < -maxOffset) {
+    level1Crystals.offset = -maxOffset;
+    level1Crystals.velocity *= -0.35;
+  }
+
+  // Subtle rocking lean in response to beam tilt and sliding inertia
+  const targetLean =
+    level1Beam.angle * 0.45 + level1Crystals.velocity * 0.0014;
+  level1Crystals.lean +=
+    (targetLean - level1Crystals.lean) * (1 - Math.exp(-12 * dt));
 }
 
 /**
@@ -1379,8 +1578,12 @@ function initGameUI() {
           key === "d" ||
           key === "q" ||
           key === "e" ||
+          key === "w" ||
+          key === "s" ||
           key === "arrowleft" ||
-          key === "arrowright"
+          key === "arrowright" ||
+          key === "arrowup" ||
+          key === "arrowdown"
         ) {
           event.preventDefault();
           level1Input.keysDown.add(key);
