@@ -221,6 +221,10 @@ body {
   overflow-y: auto;
 }
 
+.menu-overlay[hidden] {
+  display: none;
+}
+
 .menu-panel,
 .sub-panel {
   width: min(440px, 100%);
