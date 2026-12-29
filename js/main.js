@@ -1695,6 +1695,198 @@ function getActiveLevelBridges(bridgeCount) {
 }
 
 /**
+ * Computes contextual gameplay guidance and next interaction target across all 8 levels.
+ */
+function getContextualHint(levelConfig, alignment) {
+  const { mechanism } = levelConfig;
+  const stability = getCrystalStabilityRatio();
+  const nodes = getActivePolariscopes();
+
+  // 1. Prioritize crystal stability warning if payload is drifting toward edge
+  if (mechanism.requireCrystalCentered && stability < 0.42) {
+    return {
+      text: "Crystal drifting! Tilt the beam with W/S (or drag beam) to re-center it.",
+      highlightNodeIndex: null,
+      highlightBeam: true,
+      urgent: stability < 0.28,
+    };
+  }
+
+  // Pick next unaligned & unblocked polariscope node
+  const nextUnalignedUnblocked = nodes.findIndex(
+    (_, idx) => !alignment.nodeAligned[idx] && !isNodeBlockedByBarrier(idx)
+  );
+  const firstUnaligned = alignment.nodeAligned.findIndex((aligned) => !aligned);
+
+  // 2. Selected node is blocked by a calcifying tide barrier
+  if (isNodeBlockedByBarrier(level1Input.selectedFilterIndex)) {
+    return {
+      text:
+        nextUnalignedUnblocked !== -1
+          ? "Tide barrier blocking active node — wait or switch to the highlighted node."
+          : "Tide barrier blocking node — wait for it to pass before rotating.",
+      highlightNodeIndex:
+        nextUnalignedUnblocked !== -1 ? nextUnalignedUnblocked : null,
+      highlightBeam: false,
+      urgent: false,
+    };
+  }
+
+  // 3. Level-specific mechanism guidance while unaligned
+  if (firstUnaligned !== -1) {
+    const targetNodeIndex =
+      nextUnalignedUnblocked !== -1 ? nextUnalignedUnblocked : firstUnaligned;
+
+    if (mechanism.movingBridges) {
+      return {
+        text:
+          bridgeShiftState.phase > 0
+            ? "Bridges shifted! Realign the highlighted polariscope to its new target."
+            : "Bridges shift periodically — align the highlighted polariscope.",
+        highlightNodeIndex: targetNodeIndex,
+        highlightBeam: false,
+        urgent: false,
+      };
+    }
+
+    if (mechanism.bridgeRequiredNodes) {
+      const nextBridge = level1Progress.bridgeCompleted.findIndex((d) => !d);
+      const reqNodes =
+        nextBridge !== -1 ? mechanism.bridgeRequiredNodes[nextBridge] : [];
+      const bridgeNodeIdx = reqNodes.find((idx) => !alignment.nodeAligned[idx]);
+      if (bridgeNodeIdx !== undefined) {
+        return {
+          text: `Align ${nodes[bridgeNodeIdx].label} to power Bridge ${nextBridge + 1} (${nodes.length} interconnected nodes).`,
+          highlightNodeIndex: bridgeNodeIdx,
+          highlightBeam: false,
+          urgent: false,
+        };
+      }
+    }
+
+    if (mechanism.revealHiddenStressLines) {
+      return {
+        text: "Align the highlighted polariscope to reveal connected hidden stress lines.",
+        highlightNodeIndex: targetNodeIndex,
+        highlightBeam: false,
+        urgent: false,
+      };
+    }
+
+    if (mechanism.tideBarriers && mechanism.tideBarriers.length > 0) {
+      return {
+        text: "Time your rotation between moving tide barriers on the highlighted node.",
+        highlightNodeIndex: targetNodeIndex,
+        highlightBeam: false,
+        urgent: false,
+      };
+    }
+
+    if (mechanism.requireCrystalCentered) {
+      return {
+        text: "Keep the crystal centered while rotating the highlighted polariscope.",
+        highlightNodeIndex: targetNodeIndex,
+        highlightBeam: false,
+        urgent: false,
+      };
+    }
+
+    return {
+      text: `Rotate ${nodes[targetNodeIndex].label} (Drag, Scroll, or A/D) to match ${level1Filters[targetNodeIndex].requiredDeg}°.`,
+      highlightNodeIndex: targetNodeIndex,
+      highlightBeam: false,
+      urgent: false,
+    };
+  }
+
+  // 4. All required nodes aligned — charging bridges
+  return {
+    text: "Filters aligned! Hold steady while the bridge stress lines charge.",
+    highlightNodeIndex: null,
+    highlightBeam: false,
+    urgent: false,
+  };
+}
+
+/**
+ * Draws a subtle pulsing guidance highlight on the next interaction target.
+ */
+function drawGuidanceHighlights(context, timeSeconds, hint) {
+  const pulse = 0.5 + 0.5 * Math.sin(timeSeconds * 4.5);
+
+  if (hint.highlightNodeIndex !== null) {
+    const node = getActivePolariscopes()[hint.highlightNodeIndex];
+    if (node) {
+      context.save();
+      context.beginPath();
+      context.arc(node.x, node.y, node.radius + 12 + pulse * 3, 0, Math.PI * 2);
+      context.strokeStyle = `rgba(158, 255, 235, ${0.35 + pulse * 0.45})`;
+      context.lineWidth = 1.6;
+      context.stroke();
+
+      // Small floating pointer chevron above the label
+      const bobY = node.y - node.radius - 32 - pulse * 4;
+      context.fillStyle = `rgba(158, 255, 235, ${0.65 + pulse * 0.35})`;
+      context.beginPath();
+      context.moveTo(node.x, bobY + 6);
+      context.lineTo(node.x - 5, bobY);
+      context.lineTo(node.x + 5, bobY);
+      context.closePath();
+      context.fill();
+      context.restore();
+    }
+  }
+
+  if (hint.highlightBeam) {
+    context.save();
+    traceRoundedRect(
+      context,
+      LEVEL1_BEAM.pivotX - LEVEL1_BEAM.halfLength - 8,
+      LEVEL1_BEAM.pivotY - 22,
+      LEVEL1_BEAM.halfLength * 2 + 16,
+      44,
+      10
+    );
+    context.strokeStyle = hint.urgent
+      ? `rgba(255, 110, 124, ${0.45 + pulse * 0.4})`
+      : `rgba(255, 209, 102, ${0.4 + pulse * 0.35})`;
+    context.lineWidth = 1.5;
+    context.setLineDash([6, 6]);
+    context.stroke();
+    context.setLineDash([]);
+    context.restore();
+  }
+}
+
+/**
+ * Draws a non-intrusive contextual hint pill below the HUD bar.
+ */
+function drawContextualHintBanner(context, hint) {
+  context.save();
+  context.font = "500 12px 'Segoe UI', system-ui, sans-serif";
+  const textWidth = context.measureText(hint.text).width;
+  const pillWidth = Math.min(CANVAS_WIDTH - 48, textWidth + 34);
+  const pillHeight = 28;
+  const pillX = (CANVAS_WIDTH - pillWidth) * 0.5;
+  const pillY = 64;
+
+  traceRoundedRect(context, pillX, pillY, pillWidth, pillHeight, 14);
+  context.fillStyle = "rgba(4, 18, 38, 0.72)";
+  context.fill();
+  context.strokeStyle = hint.urgent
+    ? "rgba(255, 110, 124, 0.6)"
+    : "rgba(36, 230, 255, 0.32)";
+  context.lineWidth = 1;
+  context.stroke();
+
+  context.fillStyle = hint.urgent ? "#ffb8bf" : "rgba(217, 246, 255, 0.92)";
+  context.textAlign = "center";
+  context.textBaseline = "middle";
+  context.fillText(hint.text, CANVAS_WIDTH * 0.5, pillY + pillHeight * 0.5);
+  context.restore();
+}
+
+/**
  * Renders the complete single-screen reef environment for the active level.
  */
 function drawLevel1ReefEnvironment(context, timeSeconds, alignment, levelConfig) {
@@ -1727,6 +1919,10 @@ function drawLevel1ReefEnvironment(context, timeSeconds, alignment, levelConfig)
     );
   });
   drawCalcifyingTideBarriers(context, timeSeconds);
+
+  const hint = getContextualHint(levelConfig, alignment);
+  drawGuidanceHighlights(context, timeSeconds, hint);
+  drawContextualHintBanner(context, hint);
 
   // Subtle filter & beam control hint
   context.save();
