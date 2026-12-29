@@ -35,6 +35,48 @@ const gameState = {
   hoveredButtonId: null,
 };
 
+const LEVEL1_FILTER_ROTATION_SPEED = 2.4; // radians per second for keyboard control
+const LEVEL1_FILTER_HIT_RADIUS = 40;
+const LEVEL1_ALIGNMENT_TOLERANCE = (8 * Math.PI) / 180; // 8 degrees (mod 180 deg)
+
+const level1Input = {
+  selectedFilterIndex: 0,
+  hoveredFilterIndex: null,
+  draggingFilterIndex: null,
+  dragLastPointerAngle: 0,
+  keysDown: new Set(),
+  lastTimestamp: 0,
+};
+
+const level1Filters = [
+  { angle: 0.35, targetAngle: 0.35, requiredAngle: Math.PI / 4, requiredDeg: 45 },
+  { angle: -0.45, targetAngle: -0.45, requiredAngle: (3 * Math.PI) / 4, requiredDeg: 135 },
+];
+
+/**
+ * Shortest angular distance modulo 180 degrees (polarizer symmetry).
+ */
+function getAngularDistanceModPi(angleA, angleB) {
+  let diff = (angleA - angleB) % Math.PI;
+  if (diff < 0) diff += Math.PI;
+  return Math.min(diff, Math.PI - diff);
+}
+
+/**
+ * Evaluates stress-line alignment immediately from the two polariscope filters.
+ */
+function getLevel1AlignmentState() {
+  const nodeAligned = level1Filters.map(
+    (filter) =>
+      getAngularDistanceModPi(filter.angle, filter.requiredAngle) <=
+      LEVEL1_ALIGNMENT_TOLERANCE
+  );
+  return {
+    nodeAligned,
+    bothAligned: nodeAligned[0] && nodeAligned[1],
+  };
+}
+
 // Subtle ambient bioluminescent motes for the reef atmosphere
 const AMBIENT_MOTE_COUNT = 38;
 const motes = Array.from({ length: AMBIENT_MOTE_COUNT }, (_, index) => ({
@@ -126,6 +168,9 @@ function transitionToState(nextState, options = {}) {
   gameState.current = nextState;
   gameState.transitionAlpha = 1;
   gameState.hoveredButtonId = null;
+  level1Input.hoveredFilterIndex = null;
+  level1Input.draggingFilterIndex = null;
+  level1Input.keysDown.clear();
   canvas.style.cursor = "default";
 
   if (nextState === GAME_STATES.MENU) {
@@ -518,7 +563,7 @@ function drawLevel1ReefPlatforms(context, timeSeconds) {
 /**
  * Draws a translucent glass-like bridge section between reef platforms.
  */
-function drawTransparentBridge(context, bridge) {
+function drawTransparentBridge(context, bridge, isHighlighted) {
   context.save();
   traceRoundedRect(context, bridge.x, bridge.y, bridge.width, bridge.height, 8);
 
@@ -528,16 +573,24 @@ function drawTransparentBridge(context, bridge) {
     bridge.x,
     bridge.y + bridge.height
   );
-  glassGrad.addColorStop(0, "rgba(120, 244, 255, 0.22)");
-  glassGrad.addColorStop(0.5, "rgba(36, 230, 255, 0.08)");
-  glassGrad.addColorStop(1, "rgba(41, 121, 255, 0.18)");
+  glassGrad.addColorStop(
+    0,
+    isHighlighted ? "rgba(140, 250, 255, 0.28)" : "rgba(120, 244, 255, 0.16)"
+  );
+  glassGrad.addColorStop(0.5, "rgba(36, 230, 255, 0.06)");
+  glassGrad.addColorStop(
+    1,
+    isHighlighted ? "rgba(36, 230, 255, 0.24)" : "rgba(41, 121, 255, 0.14)"
+  );
   context.fillStyle = glassGrad;
   context.fill();
 
-  context.strokeStyle = "rgba(110, 242, 255, 0.62)";
-  context.lineWidth = 1.4;
+  context.strokeStyle = isHighlighted
+    ? "rgba(140, 250, 255, 0.85)"
+    : "rgba(110, 242, 255, 0.42)";
+  context.lineWidth = isHighlighted ? 1.8 : 1.2;
   context.shadowColor = "#24e6ff";
-  context.shadowBlur = 12;
+  context.shadowBlur = isHighlighted ? 18 : 6;
   context.stroke();
 
   // Subtle vertical glass segment ribs
@@ -556,20 +609,49 @@ function drawTransparentBridge(context, bridge) {
 }
 
 /**
- * Draws glowing optical stress-line paths spanning across both transparent bridges.
+ * Draws stress-line paths across both transparent bridges.
+ * Highlighted with bioluminescent glow only when both polariscopes are aligned.
  */
-function drawStressLinePaths(context, timeSeconds) {
+function drawStressLinePaths(context, timeSeconds, bothAligned) {
   const startX = LEVEL1_SCENE.polariscopes[0].x;
   const endX = LEVEL1_SCENE.polariscopes[1].x;
   const bridgeMidY = 369;
 
-  // Dual harmonic stress-line filaments across the bridges
-  const filaments = [
-    { amp: 4.5, freq: 0.038, speed: 2.2, color: "rgba(36, 230, 255, 0.85)", width: 2.2 },
-    { amp: 6.5, freq: 0.026, speed: -1.6, color: "rgba(74, 158, 255, 0.72)", width: 1.5 },
+  if (!bothAligned) {
+    // Unhighlighted baseline stress lines when alignment is incorrect
+    const mutedFilaments = [
+      { amp: 4.5, freq: 0.038, speed: 1.1, color: "rgba(96, 152, 206, 0.26)", width: 1.2 },
+      { amp: 6.5, freq: 0.026, speed: -0.9, color: "rgba(74, 124, 178, 0.2)", width: 1 },
+    ];
+
+    for (const line of mutedFilaments) {
+      context.save();
+      context.beginPath();
+      for (let x = startX; x <= endX; x += 8) {
+        const y =
+          bridgeMidY + Math.sin(x * line.freq + timeSeconds * line.speed) * line.amp;
+        if (x === startX) {
+          context.moveTo(x, y);
+        } else {
+          context.lineTo(x, y);
+        }
+      }
+      context.strokeStyle = line.color;
+      context.lineWidth = line.width;
+      context.stroke();
+      context.restore();
+    }
+    return;
+  }
+
+  // Highlighted glowing stress lines when both filters reach correct alignment
+  const highlightedFilaments = [
+    { amp: 4, freq: 0.038, speed: 2.8, color: "rgba(36, 230, 255, 0.95)", width: 3.2, blur: 22 },
+    { amp: 6, freq: 0.026, speed: -2.0, color: "rgba(90, 178, 255, 0.85)", width: 2, blur: 16 },
+    { amp: 2.5, freq: 0.052, speed: 3.4, color: "rgba(204, 253, 255, 0.9)", width: 1.4, blur: 12 },
   ];
 
-  for (const line of filaments) {
+  for (const line of highlightedFilaments) {
     context.save();
     context.beginPath();
     for (let x = startX; x <= endX; x += 8) {
@@ -584,36 +666,43 @@ function drawStressLinePaths(context, timeSeconds) {
     context.strokeStyle = line.color;
     context.lineWidth = line.width;
     context.shadowColor = "#24e6ff";
-    context.shadowBlur = 14;
+    context.shadowBlur = line.blur;
     context.stroke();
     context.restore();
   }
 
-  // Traveling bioluminescent stress pulses along the bridge span
-  for (let i = 0; i < 4; i += 1) {
-    const t = (timeSeconds * 0.22 + i * 0.25) % 1;
+  // Bright traveling energy pulses along the highlighted stress lines
+  for (let i = 0; i < 5; i += 1) {
+    const t = (timeSeconds * 0.34 + i * 0.2) % 1;
     const px = startX + (endX - startX) * t;
-    const py = bridgeMidY + Math.sin(px * 0.038 + timeSeconds * 2.2) * 4.5;
+    const py = bridgeMidY + Math.sin(px * 0.038 + timeSeconds * 2.8) * 4;
 
     context.save();
     context.beginPath();
-    context.arc(px, py, 3.4, 0, Math.PI * 2);
-    context.fillStyle = "#b8fbff";
+    context.arc(px, py, 4, 0, Math.PI * 2);
+    context.fillStyle = "#e0feff";
     context.shadowColor = "#24e6ff";
-    context.shadowBlur = 14;
+    context.shadowBlur = 18;
     context.fill();
     context.restore();
   }
 }
 
 /**
- * Draws a polariscope optical node mounted on the reef.
+ * Draws a polariscope optical node and its rotatable filter mounted on the reef.
  */
-function drawPolariscopeNode(context, node, timeSeconds) {
+function drawPolariscopeNode(context, node, index, isAligned) {
+  const filter = level1Filters[index];
+  const isSelected = level1Input.selectedFilterIndex === index;
+  const isHovered = level1Input.hoveredFilterIndex === index;
+  const isDragging = level1Input.draggingFilterIndex === index;
+
   context.save();
 
   // Mounting pedestal into the reef platform
-  context.strokeStyle = "rgba(36, 230, 255, 0.45)";
+  context.strokeStyle = isAligned
+    ? "rgba(109, 242, 255, 0.78)"
+    : "rgba(36, 230, 255, 0.45)";
   context.lineWidth = 3;
   context.beginPath();
   context.moveTo(node.x, node.y + node.radius);
@@ -627,23 +716,50 @@ function drawPolariscopeNode(context, node, timeSeconds) {
     4,
     node.x,
     node.y,
-    node.radius * 1.9
+    node.radius * 2
   );
-  aura.addColorStop(0, "rgba(36, 230, 255, 0.34)");
+  aura.addColorStop(
+    0,
+    isAligned
+      ? "rgba(36, 230, 255, 0.56)"
+      : isSelected || isHovered
+        ? "rgba(36, 230, 255, 0.42)"
+        : "rgba(36, 230, 255, 0.25)"
+  );
   aura.addColorStop(1, "rgba(36, 230, 255, 0)");
   context.fillStyle = aura;
   context.beginPath();
-  context.arc(node.x, node.y, node.radius * 1.9, 0, Math.PI * 2);
+  context.arc(node.x, node.y, node.radius * 2, 0, Math.PI * 2);
   context.fill();
 
-  // Rotating polarization ring
-  const angle = timeSeconds * 0.7 + node.phase;
+  // Active / hover / aligned halo
+  if (isSelected || isHovered || isDragging || isAligned) {
+    context.beginPath();
+    context.arc(node.x, node.y, node.radius + 7, 0, Math.PI * 2);
+    context.strokeStyle = isAligned
+      ? "rgba(128, 255, 224, 0.85)"
+      : isDragging
+        ? "rgba(184, 251, 255, 0.85)"
+        : isSelected
+          ? "rgba(36, 230, 255, 0.65)"
+          : "rgba(110, 242, 255, 0.45)";
+    context.lineWidth = isAligned || isDragging ? 2 : 1.25;
+    if (!isAligned) context.setLineDash([5, 5]);
+    context.stroke();
+    context.setLineDash([]);
+  }
+
+  // Rotatable polariscope filter ring & polarizing slit lines
   context.translate(node.x, node.y);
-  context.rotate(angle);
-  context.strokeStyle = "#6df2ff";
-  context.lineWidth = 2;
-  context.shadowColor = "#24e6ff";
-  context.shadowBlur = 14;
+  context.rotate(filter.angle);
+  context.strokeStyle = isAligned
+    ? "#9effeb"
+    : isSelected || isHovered
+      ? "#8ef6ff"
+      : "#6df2ff";
+  context.lineWidth = isSelected || isAligned ? 2.4 : 2;
+  context.shadowColor = isAligned ? "#6df2ff" : "#24e6ff";
+  context.shadowBlur = isAligned || isSelected || isHovered ? 18 : 12;
 
   for (let i = 0; i < 4; i += 1) {
     const startAngle = i * (Math.PI / 2) + 0.2;
@@ -653,46 +769,84 @@ function drawPolariscopeNode(context, node, timeSeconds) {
     context.stroke();
   }
 
-  // Polarization crosshair
-  context.strokeStyle = "rgba(180, 250, 255, 0.55)";
+  // Parallel polarizing filter grid lines
+  context.shadowBlur = 0;
+  context.strokeStyle = isAligned
+    ? "rgba(184, 255, 236, 0.72)"
+    : "rgba(180, 250, 255, 0.48)";
   context.lineWidth = 1;
+  for (let offset = -10; offset <= 10; offset += 5) {
+    const halfSpan = Math.sqrt(
+      Math.max(0, (node.radius - 5) ** 2 - offset ** 2)
+    );
+    context.beginPath();
+    context.moveTo(-halfSpan, offset);
+    context.lineTo(halfSpan, offset);
+    context.stroke();
+  }
+
+  // Primary axis indicator tick
   context.beginPath();
-  context.moveTo(-node.radius + 5, 0);
-  context.lineTo(node.radius - 5, 0);
-  context.moveTo(0, -node.radius + 5);
-  context.lineTo(0, node.radius - 5);
-  context.stroke();
+  context.arc(node.radius, 0, 3.2, 0, Math.PI * 2);
+  context.fillStyle = "#d9f6ff";
+  context.fill();
   context.restore();
 
-  // Glowing inner crystal core + label
+  // Glowing inner crystal core + label + angle/target readout
+  const degrees = Math.round(((filter.angle * 180) / Math.PI) % 360);
+  const normalizedDeg = ((degrees % 360) + 360) % 360;
+  const statusSuffix = isAligned
+    ? "ALIGNED"
+    : `TARGET ${filter.requiredDeg}°`;
+
   context.save();
   context.beginPath();
-  context.arc(node.x, node.y, 7.5, 0, Math.PI * 2);
-  context.fillStyle = "#b8fbff";
+  context.arc(node.x, node.y, 6.5, 0, Math.PI * 2);
+  context.fillStyle = isAligned ? "#c7fff0" : "#b8fbff";
   context.shadowColor = "#24e6ff";
   context.shadowBlur = 16;
   context.fill();
 
   context.shadowBlur = 0;
-  context.fillStyle = "rgba(217, 246, 255, 0.85)";
+  context.fillStyle = isAligned
+    ? "#9effeb"
+    : isSelected
+      ? "#6df2ff"
+      : "rgba(217, 246, 255, 0.85)";
   context.font = "600 11px 'Segoe UI', system-ui, sans-serif";
   context.textAlign = "center";
-  context.fillText(node.label, node.x, node.y - node.radius - 12);
+  context.fillText(
+    `${node.label} • ${normalizedDeg}° (${statusSuffix})`,
+    node.x,
+    node.y - node.radius - 16
+  );
   context.restore();
 }
 
 /**
  * Renders the complete single-screen Level 1 reef environment.
  */
-function drawLevel1ReefEnvironment(context, timeSeconds) {
+function drawLevel1ReefEnvironment(context, timeSeconds, alignment) {
   drawLevel1ReefPlatforms(context, timeSeconds);
   for (const bridge of LEVEL1_SCENE.bridges) {
-    drawTransparentBridge(context, bridge);
+    drawTransparentBridge(context, bridge, alignment.bothAligned);
   }
-  drawStressLinePaths(context, timeSeconds);
-  for (const node of LEVEL1_SCENE.polariscopes) {
-    drawPolariscopeNode(context, node, timeSeconds);
-  }
+  drawStressLinePaths(context, timeSeconds, alignment.bothAligned);
+  LEVEL1_SCENE.polariscopes.forEach((node, index) => {
+    drawPolariscopeNode(context, node, index, alignment.nodeAligned[index]);
+  });
+
+  // Subtle filter control hint
+  context.save();
+  context.fillStyle = "rgba(184, 232, 255, 0.72)";
+  context.font = "500 12px 'Segoe UI', system-ui, sans-serif";
+  context.textAlign = "center";
+  context.fillText(
+    "Drag or Scroll on a Polariscope • A/D or ←/→ Rotate • 1/2 or Tab Switch Filter",
+    CANVAS_WIDTH * 0.5,
+    476
+  );
+  context.restore();
 }
 
 /**
@@ -726,8 +880,11 @@ function renderPlayingScreen(context, timeSeconds) {
 
   drawAmbientMotes(context, timeSeconds);
 
+  const level1Alignment =
+    gameState.selectedLevelId === 1 ? getLevel1AlignmentState() : null;
+
   if (gameState.selectedLevelId === 1) {
-    drawLevel1ReefEnvironment(context, timeSeconds);
+    drawLevel1ReefEnvironment(context, timeSeconds, level1Alignment);
   } else {
     drawCanvasCard(context, {
       kicker: `ACTIVE SECTOR • ${gameState.selectedLevel.toUpperCase()}`,
@@ -752,6 +909,20 @@ function renderPlayingScreen(context, timeSeconds) {
   context.textAlign = "left";
   context.textBaseline = "middle";
   context.fillText(`SECTOR: ${gameState.selectedLevel.toUpperCase()}`, 26, 26);
+
+  if (level1Alignment) {
+    context.textAlign = "center";
+    context.fillStyle = level1Alignment.bothAligned
+      ? "#9effeb"
+      : "rgba(176, 204, 232, 0.75)";
+    context.fillText(
+      level1Alignment.bothAligned
+        ? "STRESS LINES: ALIGNED"
+        : "STRESS LINES: UNALIGNED",
+      CANVAS_WIDTH * 0.5,
+      26
+    );
+  }
 
   context.textAlign = "right";
   context.fillStyle = "rgba(217, 246, 255, 0.85)";
@@ -796,10 +967,54 @@ function renderGameScreen(context, timeSeconds) {
 }
 
 /**
+ * Updates polariscope filter target angles from keyboard input and smoothly eases rotation.
+ */
+function updateLevel1Filters(dt) {
+  if (
+    gameState.current !== GAME_STATES.PLAYING ||
+    gameState.selectedLevelId !== 1
+  ) {
+    return;
+  }
+
+  let direction = 0;
+  if (
+    level1Input.keysDown.has("a") ||
+    level1Input.keysDown.has("arrowleft") ||
+    level1Input.keysDown.has("q")
+  ) {
+    direction -= 1;
+  }
+  if (
+    level1Input.keysDown.has("d") ||
+    level1Input.keysDown.has("arrowright") ||
+    level1Input.keysDown.has("e")
+  ) {
+    direction += 1;
+  }
+
+  if (direction !== 0) {
+    const activeFilter = level1Filters[level1Input.selectedFilterIndex];
+    activeFilter.targetAngle += direction * LEVEL1_FILTER_ROTATION_SPEED * dt;
+  }
+
+  const smoothing = 1 - Math.exp(-16 * dt);
+  for (const filter of level1Filters) {
+    filter.angle += (filter.targetAngle - filter.angle) * smoothing;
+  }
+}
+
+/**
  * Main render loop dispatching to the active game state renderer.
  */
 function render(timestamp = 0) {
   const timeSeconds = timestamp * 0.001;
+  const dt = level1Input.lastTimestamp
+    ? Math.min(0.05, (timestamp - level1Input.lastTimestamp) * 0.001)
+    : 0.016;
+  level1Input.lastTimestamp = timestamp;
+
+  updateLevel1Filters(dt);
 
   switch (gameState.current) {
     case GAME_STATES.PLAYING:
@@ -851,6 +1066,27 @@ function findButtonAtPoint(point) {
   );
 }
 
+function findPolariscopeAtPoint(point) {
+  if (
+    gameState.current !== GAME_STATES.PLAYING ||
+    gameState.selectedLevelId !== 1
+  ) {
+    return -1;
+  }
+  return LEVEL1_SCENE.polariscopes.findIndex((node) => {
+    const dx = point.x - node.x;
+    const dy = point.y - node.y;
+    return Math.hypot(dx, dy) <= LEVEL1_FILTER_HIT_RADIUS;
+  });
+}
+
+function normalizeAngleDelta(delta) {
+  let wrapped = delta;
+  while (wrapped > Math.PI) wrapped -= Math.PI * 2;
+  while (wrapped < -Math.PI) wrapped += Math.PI * 2;
+  return wrapped;
+}
+
 /**
  * Initializes Main Menu UI, canvas interactions, and keyboard state shortcuts.
  */
@@ -891,17 +1127,96 @@ function initGameUI() {
     });
   });
 
+  canvas.addEventListener("mousedown", (event) => {
+    if (gameState.current !== GAME_STATES.PLAYING || gameState.selectedLevelId !== 1) {
+      return;
+    }
+    const point = getCanvasPoint(event);
+    const filterIndex = findPolariscopeAtPoint(point);
+    if (filterIndex !== -1) {
+      const node = LEVEL1_SCENE.polariscopes[filterIndex];
+      level1Input.selectedFilterIndex = filterIndex;
+      level1Input.draggingFilterIndex = filterIndex;
+      level1Input.dragLastPointerAngle = Math.atan2(
+        point.y - node.y,
+        point.x - node.x
+      );
+      canvas.style.cursor = "grabbing";
+    }
+  });
+
   canvas.addEventListener("mousemove", (event) => {
     if (gameState.current === GAME_STATES.MENU) return;
-    const hit = findButtonAtPoint(getCanvasPoint(event));
+    const point = getCanvasPoint(event);
+
+    if (level1Input.draggingFilterIndex !== null) {
+      const idx = level1Input.draggingFilterIndex;
+      const node = LEVEL1_SCENE.polariscopes[idx];
+      const pointerAngle = Math.atan2(point.y - node.y, point.x - node.x);
+      const delta = normalizeAngleDelta(
+        pointerAngle - level1Input.dragLastPointerAngle
+      );
+      level1Filters[idx].targetAngle += delta;
+      level1Input.dragLastPointerAngle = pointerAngle;
+      canvas.style.cursor = "grabbing";
+      return;
+    }
+
+    const filterIndex = findPolariscopeAtPoint(point);
+    level1Input.hoveredFilterIndex = filterIndex !== -1 ? filterIndex : null;
+
+    const hit = findButtonAtPoint(point);
     gameState.hoveredButtonId = hit ? hit.id : null;
-    canvas.style.cursor = hit ? "pointer" : "default";
+
+    if (filterIndex !== -1) {
+      canvas.style.cursor = "grab";
+    } else if (hit) {
+      canvas.style.cursor = "pointer";
+    } else {
+      canvas.style.cursor = "default";
+    }
+  });
+
+  window.addEventListener("mouseup", () => {
+    if (level1Input.draggingFilterIndex !== null) {
+      level1Input.draggingFilterIndex = null;
+      canvas.style.cursor =
+        level1Input.hoveredFilterIndex !== null ? "grab" : "default";
+    }
   });
 
   canvas.addEventListener("mouseleave", () => {
     gameState.hoveredButtonId = null;
-    canvas.style.cursor = "default";
+    level1Input.hoveredFilterIndex = null;
+    if (level1Input.draggingFilterIndex === null) {
+      canvas.style.cursor = "default";
+    }
   });
+
+  canvas.addEventListener(
+    "wheel",
+    (event) => {
+      if (
+        gameState.current !== GAME_STATES.PLAYING ||
+        gameState.selectedLevelId !== 1
+      ) {
+        return;
+      }
+      event.preventDefault();
+      const point = getCanvasPoint(event);
+      const hoveredIndex = findPolariscopeAtPoint(point);
+      const targetIndex =
+        hoveredIndex !== -1 ? hoveredIndex : level1Input.selectedFilterIndex;
+
+      if (hoveredIndex !== -1) {
+        level1Input.selectedFilterIndex = hoveredIndex;
+      }
+
+      const step = Math.sign(event.deltaY) * 0.18;
+      level1Filters[targetIndex].targetAngle += step;
+    },
+    { passive: false }
+  );
 
   canvas.addEventListener("click", (event) => {
     if (gameState.current === GAME_STATES.MENU) return;
@@ -927,6 +1242,35 @@ function initGameUI() {
     }
 
     if (gameState.current === GAME_STATES.PLAYING) {
+      if (gameState.selectedLevelId === 1) {
+        if (key === "1") {
+          level1Input.selectedFilterIndex = 0;
+          return;
+        }
+        if (key === "2") {
+          level1Input.selectedFilterIndex = 1;
+          return;
+        }
+        if (event.key === "Tab") {
+          event.preventDefault();
+          level1Input.selectedFilterIndex =
+            level1Input.selectedFilterIndex === 0 ? 1 : 0;
+          return;
+        }
+        if (
+          key === "a" ||
+          key === "d" ||
+          key === "q" ||
+          key === "e" ||
+          key === "arrowleft" ||
+          key === "arrowright"
+        ) {
+          event.preventDefault();
+          level1Input.keysDown.add(key);
+          return;
+        }
+      }
+
       if (key === "c") transitionToState(GAME_STATES.LEVEL_COMPLETE);
       if (key === "g") transitionToState(GAME_STATES.GAME);
     } else if (
@@ -946,6 +1290,15 @@ function initGameUI() {
         transitionToState(GAME_STATES.PLAYING);
       }
     }
+  });
+
+  document.addEventListener("keyup", (event) => {
+    level1Input.keysDown.delete(event.key.toLowerCase());
+  });
+
+  window.addEventListener("blur", () => {
+    level1Input.keysDown.clear();
+    level1Input.draggingFilterIndex = null;
   });
 }
 
