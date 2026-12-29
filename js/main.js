@@ -21,19 +21,151 @@ const ctx = canvas.getContext("2d");
 canvas.width = CANVAS_WIDTH;
 canvas.height = CANVAS_HEIGHT;
 
-const LEVELS = Object.freeze({
-  1: { id: 1, name: "Sunlit Lagoon" },
-  2: { id: 2, name: "Abyssal Trench" },
+const LEVEL_CONFIGS = Object.freeze({
+  1: {
+    id: 1,
+    name: "Sunlit Lagoon",
+    difficulty: "Calm",
+    description: "Gentle cyan currents above shallow bioluminescent coral beds.",
+    mechanism: {
+      bridgeCount: 2,
+      polariscopeTargetsDeg: [45, 135],
+      initialAnglesDeg: [20, 334],
+      toleranceDeg: 9,
+      chargeRate: 1.45,
+      beamTiltMax: 0.26,
+      currentTorque: 0,
+      requireCrystalCentered: false,
+    },
+  },
+  2: {
+    id: 2,
+    name: "Abyssal Trench",
+    difficulty: "Moderate",
+    description: "Subtle deep-sea swells nudge the balance beam as spores drift.",
+    mechanism: {
+      bridgeCount: 2,
+      polariscopeTargetsDeg: [30, 120],
+      initialAnglesDeg: [5, 165],
+      toleranceDeg: 7.5,
+      chargeRate: 1.25,
+      beamTiltMax: 0.28,
+      currentTorque: 0.05,
+      requireCrystalCentered: false,
+    },
+  },
+  3: {
+    id: 3,
+    name: "Biolume Arch",
+    difficulty: "Moderate",
+    description: "Three crystal bridge spans link the glowing reef arches.",
+    mechanism: {
+      bridgeCount: 3,
+      polariscopeTargetsDeg: [60, 150],
+      initialAnglesDeg: [15, 95],
+      toleranceDeg: 7,
+      chargeRate: 1.15,
+      beamTiltMax: 0.29,
+      currentTorque: 0.08,
+      requireCrystalCentered: false,
+    },
+  },
+  4: {
+    id: 4,
+    name: "Tidal Spire",
+    difficulty: "Challenging",
+    description: "Stronger cross-currents demand steadier filter precision.",
+    mechanism: {
+      bridgeCount: 3,
+      polariscopeTargetsDeg: [15, 105],
+      initialAnglesDeg: [140, 40],
+      toleranceDeg: 6.5,
+      chargeRate: 1.05,
+      beamTiltMax: 0.3,
+      currentTorque: 0.11,
+      requireCrystalCentered: false,
+    },
+  },
+  5: {
+    id: 5,
+    name: "Crystal Shelf",
+    difficulty: "Challenging",
+    description: "Keep the crystal payload stable while charging all three bridges.",
+    mechanism: {
+      bridgeCount: 3,
+      polariscopeTargetsDeg: [75, 165],
+      initialAnglesDeg: [25, 110],
+      toleranceDeg: 6,
+      chargeRate: 1.0,
+      beamTiltMax: 0.31,
+      currentTorque: 0.13,
+      requireCrystalCentered: true,
+    },
+  },
+  6: {
+    id: 6,
+    name: "Thermal Vent",
+    difficulty: "Intense",
+    description: "Four bridge spans and rising thermal gusts test your balance.",
+    mechanism: {
+      bridgeCount: 4,
+      polariscopeTargetsDeg: [20, 110],
+      initialAnglesDeg: [155, 60],
+      toleranceDeg: 5.5,
+      chargeRate: 0.95,
+      beamTiltMax: 0.32,
+      currentTorque: 0.16,
+      requireCrystalCentered: true,
+    },
+  },
+  7: {
+    id: 7,
+    name: "Midnight Reef",
+    difficulty: "Intense",
+    description: "Narrow polarization windows amidst surging midnight eddies.",
+    mechanism: {
+      bridgeCount: 4,
+      polariscopeTargetsDeg: [50, 140],
+      initialAnglesDeg: [100, 15],
+      toleranceDeg: 5,
+      chargeRate: 0.9,
+      beamTiltMax: 0.33,
+      currentTorque: 0.19,
+      requireCrystalCentered: true,
+    },
+  },
+  8: {
+    id: 8,
+    name: "Atoll Heart",
+    difficulty: "Abyssal",
+    description: "Final gauntlet: four spans, tight optics, and fierce currents.",
+    mechanism: {
+      bridgeCount: 4,
+      polariscopeTargetsDeg: [10, 100],
+      initialAnglesDeg: [125, 45],
+      toleranceDeg: 4.5,
+      chargeRate: 0.85,
+      beamTiltMax: 0.34,
+      currentTorque: 0.22,
+      requireCrystalCentered: true,
+    },
+  },
 });
+
+const TOTAL_LEVELS = Object.keys(LEVEL_CONFIGS).length;
 
 const gameState = {
   current: GAME_STATES.MENU,
   selectedLevelId: 1,
-  selectedLevel: LEVELS[1].name,
+  selectedLevel: LEVEL_CONFIGS[1].name,
   completedLevels: new Set(),
   transitionAlpha: 0,
   hoveredButtonId: null,
 };
+
+function getCurrentLevelConfig() {
+  return LEVEL_CONFIGS[gameState.selectedLevelId] || LEVEL_CONFIGS[1];
+}
 
 const LEVEL1_FILTER_ROTATION_SPEED = 2.4; // radians per second for keyboard control
 const LEVEL1_FILTER_HIT_RADIUS = 40;
@@ -89,14 +221,20 @@ const level1Crystals = {
 };
 
 function resetLevel1State() {
-  level1Filters[0].angle = 0.35;
-  level1Filters[0].targetAngle = 0.35;
-  level1Filters[1].angle = -0.45;
-  level1Filters[1].targetAngle = -0.45;
+  const { mechanism } = getCurrentLevelConfig();
+
+  mechanism.initialAnglesDeg.forEach((deg, index) => {
+    const rad = (deg * Math.PI) / 180;
+    const reqDeg = mechanism.polariscopeTargetsDeg[index];
+    level1Filters[index].angle = rad;
+    level1Filters[index].targetAngle = rad;
+    level1Filters[index].requiredDeg = reqDeg;
+    level1Filters[index].requiredAngle = (reqDeg * Math.PI) / 180;
+  });
   level1Input.selectedFilterIndex = 0;
 
-  level1Progress.bridgeCompleted = [false, false];
-  level1Progress.bridgeCharge = [0, 0];
+  level1Progress.bridgeCompleted = Array(mechanism.bridgeCount).fill(false);
+  level1Progress.bridgeCharge = Array(mechanism.bridgeCount).fill(0);
   level1Progress.completedCount = 0;
   level1Progress.totalProgress = 0;
   level1Progress.completionDelayTimer = 0;
@@ -123,10 +261,11 @@ function getAngularDistanceModPi(angleA, angleB) {
  * Evaluates stress-line alignment immediately from the two polariscope filters.
  */
 function getLevel1AlignmentState() {
+  const { mechanism } = getCurrentLevelConfig();
+  const toleranceRad = (mechanism.toleranceDeg * Math.PI) / 180;
   const nodeAligned = level1Filters.map(
     (filter) =>
-      getAngularDistanceModPi(filter.angle, filter.requiredAngle) <=
-      LEVEL1_ALIGNMENT_TOLERANCE
+      getAngularDistanceModPi(filter.angle, filter.requiredAngle) <= toleranceRad
   );
   return {
     nodeAligned,
@@ -158,6 +297,40 @@ function isLevelUnlocked(levelId) {
   return levelId === 1 || gameState.completedLevels.has(levelId - 1);
 }
 
+function renderLevelGrid() {
+  const levelGrid = document.getElementById("levelGrid");
+  if (!levelGrid) return;
+
+  levelGrid.innerHTML = "";
+  Object.values(LEVEL_CONFIGS).forEach((config) => {
+    const card = document.createElement("button");
+    card.className = "level-card";
+    card.type = "button";
+    card.dataset.levelId = String(config.id);
+    card.dataset.level = config.name;
+
+    const paddedId = String(config.id).padStart(2, "0");
+    card.innerHTML = `
+      <span class="level-card__header">
+        <span class="level-card__tag">Level ${paddedId}</span>
+        <span class="level-card__status">Locked</span>
+      </span>
+      <strong class="level-card__name">${config.name}</strong>
+      <span class="level-card__difficulty">${config.difficulty} &bull; ${config.mechanism.bridgeCount} Bridges</span>
+      <span class="level-card__meta">${config.description}</span>
+    `;
+
+    card.addEventListener("click", () => {
+      if (!isLevelUnlocked(config.id)) return;
+      transitionToState(GAME_STATES.PLAYING, { levelId: config.id });
+    });
+
+    levelGrid.appendChild(card);
+  });
+
+  syncLevelCards();
+}
+
 function syncLevelCards() {
   const levelCards = document.querySelectorAll(".level-card");
   levelCards.forEach((card) => {
@@ -179,9 +352,16 @@ function syncLevelCards() {
   });
 
   if (levelsHint) {
-    levelsHint.textContent = isLevelUnlocked(2)
-      ? "All reef sectors unlocked."
-      : "Complete Level 01 to unlock Level 02.";
+    let nextLocked = null;
+    for (let id = 2; id <= TOTAL_LEVELS; id += 1) {
+      if (!isLevelUnlocked(id)) {
+        nextLocked = id;
+        break;
+      }
+    }
+    levelsHint.textContent = nextLocked
+      ? `Complete Level ${String(nextLocked - 1).padStart(2, "0")} to unlock Level ${String(nextLocked).padStart(2, "0")}.`
+      : "All 8 reef sectors unlocked.";
   }
 }
 
@@ -204,7 +384,7 @@ function transitionToState(nextState, options = {}) {
   }
 
   if (options.levelId !== undefined) {
-    const level = LEVELS[options.levelId];
+    const level = LEVEL_CONFIGS[options.levelId];
     if (level && isLevelUnlocked(level.id)) {
       gameState.selectedLevelId = level.id;
       gameState.selectedLevel = level.name;
@@ -217,7 +397,7 @@ function transitionToState(nextState, options = {}) {
     return;
   }
 
-  if (nextState === GAME_STATES.PLAYING && gameState.selectedLevelId === 1) {
+  if (nextState === GAME_STATES.PLAYING) {
     resetLevel1State();
   }
 
@@ -375,20 +555,21 @@ function getActiveCanvasButtons() {
       ];
 
     case GAME_STATES.LEVEL_COMPLETE: {
+      const nextLevelId = gameState.selectedLevelId + 1;
       const hasNextLevel =
-        gameState.selectedLevelId === 1 && isLevelUnlocked(2);
+        nextLevelId <= TOTAL_LEVELS && isLevelUnlocked(nextLevelId);
       return [
         hasNextLevel
           ? {
               id: "nextLevel",
-              label: "Next Level (N)",
+              label: `Next: Level ${String(nextLevelId).padStart(2, "0")} (N)`,
               x: 295,
               y: 390,
               width: 195,
               height: 48,
               primary: true,
               onClick: () =>
-                transitionToState(GAME_STATES.PLAYING, { levelId: 2 }),
+                transitionToState(GAME_STATES.PLAYING, { levelId: nextLevelId }),
             }
           : {
               id: "replayPlaying",
@@ -1079,11 +1260,33 @@ function drawTiltingBeamAndCrystals(context, timeSeconds) {
 }
 
 /**
- * Renders the complete single-screen Level 1 reef environment.
+ * Generates bridge section rectangles for the active level's bridgeCount (2, 3, or 4).
  */
-function drawLevel1ReefEnvironment(context, timeSeconds, alignment) {
+function getActiveLevelBridges(bridgeCount) {
+  if (bridgeCount <= 2) {
+    return LEVEL1_SCENE.bridges;
+  }
+  const startX = 232;
+  const endX = 768;
+  const gap = 14;
+  const totalSpan = endX - startX - gap * (bridgeCount - 1);
+  const width = totalSpan / bridgeCount;
+  return Array.from({ length: bridgeCount }, (_, i) => ({
+    x: startX + i * (width + gap),
+    y: 358,
+    width,
+    height: 22,
+    segments: bridgeCount >= 4 ? 3 : 4,
+  }));
+}
+
+/**
+ * Renders the complete single-screen reef environment for the active level.
+ */
+function drawLevel1ReefEnvironment(context, timeSeconds, alignment, levelConfig) {
+  const bridges = getActiveLevelBridges(levelConfig.mechanism.bridgeCount);
   drawLevel1ReefPlatforms(context, timeSeconds);
-  LEVEL1_SCENE.bridges.forEach((bridge, index) => {
+  bridges.forEach((bridge, index) => {
     drawTransparentBridge(
       context,
       bridge,
@@ -1094,7 +1297,8 @@ function drawLevel1ReefEnvironment(context, timeSeconds, alignment) {
   drawStressLinePaths(
     context,
     timeSeconds,
-    alignment.bothAligned || level1Progress.completedCount === LEVEL1_REQUIRED_BRIDGES
+    alignment.bothAligned ||
+      level1Progress.completedCount === levelConfig.mechanism.bridgeCount
   );
   drawTiltingBeamAndCrystals(context, timeSeconds);
   LEVEL1_SCENE.polariscopes.forEach((node, index) => {
@@ -1106,8 +1310,11 @@ function drawLevel1ReefEnvironment(context, timeSeconds, alignment) {
   context.fillStyle = "rgba(184, 232, 255, 0.72)";
   context.font = "500 12px 'Segoe UI', system-ui, sans-serif";
   context.textAlign = "center";
+  const stabilityHint = levelConfig.mechanism.requireCrystalCentered
+    ? " • Keep Crystal Stable!"
+    : "";
   context.fillText(
-    "Drag/Scroll Filter or Beam • A/D Rotate • 1/2 Switch • W/S or ↑/↓ Tilt Beam",
+    `Drag/Scroll Filter or Beam • A/D Rotate • 1/2 Switch • W/S or ↑/↓ Tilt Beam${stabilityHint}`,
     CANVAS_WIDTH * 0.5,
     476
   );
@@ -1145,19 +1352,9 @@ function renderPlayingScreen(context, timeSeconds) {
 
   drawAmbientMotes(context, timeSeconds);
 
-  const level1Alignment =
-    gameState.selectedLevelId === 1 ? getLevel1AlignmentState() : null;
-
-  if (gameState.selectedLevelId === 1) {
-    drawLevel1ReefEnvironment(context, timeSeconds, level1Alignment);
-  } else {
-    drawCanvasCard(context, {
-      kicker: `ACTIVE SECTOR • ${gameState.selectedLevel.toUpperCase()}`,
-      title: "PLAYING",
-      subtitle: "Abyssal Trench environment ready for future expansion.",
-      accentColor: "#24e6ff",
-    });
-  }
+  const levelConfig = getCurrentLevelConfig();
+  const levelAlignment = getLevel1AlignmentState();
+  drawLevel1ReefEnvironment(context, timeSeconds, levelAlignment, levelConfig);
 
   // Top HUD bar
   context.save();
@@ -1173,59 +1370,59 @@ function renderPlayingScreen(context, timeSeconds) {
   context.fillStyle = "#24e6ff";
   context.textAlign = "left";
   context.textBaseline = "middle";
-  context.fillText(`SECTOR: ${gameState.selectedLevel.toUpperCase()}`, 26, 26);
+  context.fillText(
+    `L${String(levelConfig.id).padStart(2, "0")}: ${levelConfig.name.toUpperCase()}`,
+    26,
+    26
+  );
 
-  if (level1Alignment) {
-    // Progress indicator & completed bridge sections count
-    const barWidth = 128;
-    const barHeight = 8;
-    const barX = 335;
-    const barY = 22;
+  const requiredBridges = levelConfig.mechanism.bridgeCount;
+  const barWidth = 128;
+  const barHeight = 8;
+  const barX = 335;
+  const barY = 22;
 
-    context.textAlign = "right";
-    context.fillStyle =
-      level1Progress.completedCount === LEVEL1_REQUIRED_BRIDGES
-        ? "#9effeb"
-        : "#d9f6ff";
-    context.fillText(
-      `BRIDGES: ${level1Progress.completedCount} / ${LEVEL1_REQUIRED_BRIDGES}`,
-      barX - 12,
-      26
-    );
+  context.textAlign = "right";
+  context.fillStyle =
+    level1Progress.completedCount === requiredBridges ? "#9effeb" : "#d9f6ff";
+  context.fillText(
+    `BRIDGES: ${level1Progress.completedCount} / ${requiredBridges}`,
+    barX - 12,
+    26
+  );
 
-    traceRoundedRect(context, barX, barY, barWidth, barHeight, 4);
-    context.fillStyle = "rgba(36, 230, 255, 0.14)";
+  traceRoundedRect(context, barX, barY, barWidth, barHeight, 4);
+  context.fillStyle = "rgba(36, 230, 255, 0.14)";
+  context.fill();
+  context.strokeStyle = "rgba(36, 230, 255, 0.35)";
+  context.lineWidth = 1;
+  context.stroke();
+
+  const fillWidth = Math.max(0, barWidth * level1Progress.totalProgress);
+  if (fillWidth > 0) {
+    traceRoundedRect(context, barX, barY, fillWidth, barHeight, 4);
+    context.fillStyle = "#24e6ff";
+    context.shadowColor = "#24e6ff";
+    context.shadowBlur = 10;
     context.fill();
-    context.strokeStyle = "rgba(36, 230, 255, 0.35)";
-    context.lineWidth = 1;
-    context.stroke();
-
-    const fillWidth = Math.max(0, barWidth * level1Progress.totalProgress);
-    if (fillWidth > 0) {
-      traceRoundedRect(context, barX, barY, fillWidth, barHeight, 4);
-      context.fillStyle = "#24e6ff";
-      context.shadowColor = "#24e6ff";
-      context.shadowBlur = 10;
-      context.fill();
-      context.shadowBlur = 0;
-    }
-
-    context.textAlign = "left";
-    context.fillStyle = level1Alignment.bothAligned
-      ? "#9effeb"
-      : "rgba(176, 204, 232, 0.75)";
-    context.fillText(
-      level1Alignment.bothAligned
-        ? "STRESS LINES: ALIGNED"
-        : "STRESS LINES: UNALIGNED",
-      barX + barWidth + 18,
-      26
-    );
+    context.shadowBlur = 0;
   }
+
+  context.textAlign = "left";
+  context.fillStyle = levelAlignment.bothAligned
+    ? "#9effeb"
+    : "rgba(176, 204, 232, 0.75)";
+  context.fillText(
+    levelAlignment.bothAligned
+      ? "STRESS LINES: ALIGNED"
+      : "STRESS LINES: UNALIGNED",
+    barX + barWidth + 18,
+    26
+  );
 
   context.textAlign = "right";
   context.fillStyle = "rgba(217, 246, 255, 0.85)";
-  context.fillText("STATE: PLAYING", CANVAS_WIDTH - 26, 26);
+  context.fillText(levelConfig.difficulty.toUpperCase(), CANVAS_WIDTH - 26, 26);
   context.restore();
 
   drawCanvasButtons(context, getActiveCanvasButtons());
@@ -1268,11 +1465,8 @@ function renderGameScreen(context, timeSeconds) {
 /**
  * Updates polariscope filter target angles from keyboard input and smoothly eases rotation.
  */
-function updateLevel1Filters(dt) {
-  if (
-    gameState.current !== GAME_STATES.PLAYING ||
-    gameState.selectedLevelId !== 1
-  ) {
+function updateLevel1Filters(dt, timeSeconds) {
+  if (gameState.current !== GAME_STATES.PLAYING) {
     return;
   }
 
@@ -1302,15 +1496,17 @@ function updateLevel1Filters(dt) {
     filter.angle += (filter.targetAngle - filter.angle) * smoothing;
   }
 
-  updateTiltingBeamAndCrystals(dt);
+  updateTiltingBeamAndCrystals(dt, timeSeconds);
   updateLevel1Progress(dt);
 }
 
 /**
  * Updates the tilting beam and fragile crystal payload physics.
- * Remains completely stable initially until the beam is tilted.
+ * Remains completely stable initially until the beam is tilted or current swells act.
  */
-function updateTiltingBeamAndCrystals(dt) {
+function updateTiltingBeamAndCrystals(dt, timeSeconds) {
+  const { mechanism } = getCurrentLevelConfig();
+
   let tiltInput = 0;
   if (level1Input.keysDown.has("w") || level1Input.keysDown.has("arrowup")) {
     tiltInput -= 1;
@@ -1321,8 +1517,14 @@ function updateTiltingBeamAndCrystals(dt) {
 
   if (tiltInput !== 0) {
     level1Beam.targetAngle = Math.max(
-      -LEVEL1_BEAM.maxTilt,
-      Math.min(LEVEL1_BEAM.maxTilt, level1Beam.targetAngle + tiltInput * 0.9 * dt)
+      -mechanism.beamTiltMax,
+      Math.min(mechanism.beamTiltMax, level1Beam.targetAngle + tiltInput * 0.9 * dt)
+    );
+  } else if (mechanism.currentTorque > 0 && !level1Input.draggingBeam) {
+    const swell = Math.sin(timeSeconds * 1.35) * mechanism.currentTorque;
+    level1Beam.targetAngle = Math.max(
+      -mechanism.beamTiltMax,
+      Math.min(mechanism.beamTiltMax, level1Beam.targetAngle + swell * dt)
     );
   }
 
@@ -1358,21 +1560,28 @@ function updateTiltingBeamAndCrystals(dt) {
  * Tracks highlighted bridge stress lines and triggers LEVEL-COMPLETE when all are highlighted.
  */
 function updateLevel1Progress(dt) {
+  const { mechanism } = getCurrentLevelConfig();
+  const requiredBridges = mechanism.bridgeCount;
   const { bothAligned } = getLevel1AlignmentState();
 
-  if (bothAligned) {
+  const maxOffset = LEVEL1_BEAM.halfLength - LEVEL1_BEAM.crystalMargin;
+  const crystalStable =
+    !mechanism.requireCrystalCentered ||
+    Math.abs(level1Crystals.offset) / maxOffset <= 0.72;
+
+  if (bothAligned && crystalStable) {
     const nextIndex = level1Progress.bridgeCompleted.findIndex((done) => !done);
     if (nextIndex !== -1) {
       level1Progress.bridgeCharge[nextIndex] = Math.min(
         1,
-        level1Progress.bridgeCharge[nextIndex] + LEVEL1_BRIDGE_CHARGE_RATE * dt
+        level1Progress.bridgeCharge[nextIndex] + mechanism.chargeRate * dt
       );
       if (level1Progress.bridgeCharge[nextIndex] >= 1) {
         level1Progress.bridgeCompleted[nextIndex] = true;
       }
     }
   } else {
-    for (let i = 0; i < LEVEL1_REQUIRED_BRIDGES; i += 1) {
+    for (let i = 0; i < requiredBridges; i += 1) {
       if (!level1Progress.bridgeCompleted[i]) {
         level1Progress.bridgeCharge[i] = Math.max(
           0,
@@ -1384,11 +1593,10 @@ function updateLevel1Progress(dt) {
 
   level1Progress.completedCount =
     level1Progress.bridgeCompleted.filter(Boolean).length;
-  level1Progress.totalProgress =
-    (level1Progress.bridgeCharge[0] + level1Progress.bridgeCharge[1]) /
-    LEVEL1_REQUIRED_BRIDGES;
+  const chargeSum = level1Progress.bridgeCharge.reduce((sum, val) => sum + val, 0);
+  level1Progress.totalProgress = chargeSum / requiredBridges;
 
-  if (level1Progress.completedCount === LEVEL1_REQUIRED_BRIDGES) {
+  if (level1Progress.completedCount === requiredBridges) {
     level1Progress.completionDelayTimer += dt;
     if (level1Progress.completionDelayTimer >= 0.35) {
       transitionToState(GAME_STATES.LEVEL_COMPLETE);
@@ -1406,7 +1614,7 @@ function render(timestamp = 0) {
     : 0.016;
   level1Input.lastTimestamp = timestamp;
 
-  updateLevel1Filters(dt);
+  updateLevel1Filters(dt, timeSeconds);
 
   switch (gameState.current) {
     case GAME_STATES.PLAYING:
@@ -1459,10 +1667,7 @@ function findButtonAtPoint(point) {
 }
 
 function findPolariscopeAtPoint(point) {
-  if (
-    gameState.current !== GAME_STATES.PLAYING ||
-    gameState.selectedLevelId !== 1
-  ) {
+  if (gameState.current !== GAME_STATES.PLAYING) {
     return -1;
   }
   return LEVEL1_SCENE.polariscopes.findIndex((node) => {
@@ -1480,10 +1685,7 @@ function normalizeAngleDelta(delta) {
 }
 
 function isPointOnTiltingBeam(point) {
-  if (
-    gameState.current !== GAME_STATES.PLAYING ||
-    gameState.selectedLevelId !== 1
-  ) {
+  if (gameState.current !== GAME_STATES.PLAYING) {
     return false;
   }
   const dx = point.x - LEVEL1_BEAM.pivotX;
@@ -1517,7 +1719,8 @@ function initGameUI() {
   const btnLevels = document.getElementById("btnLevels");
   const btnHowToPlay = document.getElementById("btnHowToPlay");
   const backButtons = document.querySelectorAll("[data-back]");
-  const levelCards = document.querySelectorAll(".level-card");
+
+  renderLevelGrid();
 
   btnPlay.addEventListener("click", () => {
     transitionToState(GAME_STATES.PLAYING);
@@ -1539,18 +1742,8 @@ function initGameUI() {
     });
   });
 
-  levelCards.forEach((card) => {
-    card.addEventListener("click", () => {
-      const levelId = Number(card.dataset.levelId);
-      if (!isLevelUnlocked(levelId)) {
-        return;
-      }
-      transitionToState(GAME_STATES.PLAYING, { levelId });
-    });
-  });
-
   canvas.addEventListener("mousedown", (event) => {
-    if (gameState.current !== GAME_STATES.PLAYING || gameState.selectedLevelId !== 1) {
+    if (gameState.current !== GAME_STATES.PLAYING) {
       return;
     }
     const point = getCanvasPoint(event);
@@ -1633,10 +1826,7 @@ function initGameUI() {
   canvas.addEventListener(
     "wheel",
     (event) => {
-      if (
-        gameState.current !== GAME_STATES.PLAYING ||
-        gameState.selectedLevelId !== 1
-      ) {
+      if (gameState.current !== GAME_STATES.PLAYING) {
         return;
       }
       event.preventDefault();
@@ -1688,37 +1878,35 @@ function initGameUI() {
     }
 
     if (gameState.current === GAME_STATES.PLAYING) {
-      if (gameState.selectedLevelId === 1) {
-        if (key === "1") {
-          level1Input.selectedFilterIndex = 0;
-          return;
-        }
-        if (key === "2") {
-          level1Input.selectedFilterIndex = 1;
-          return;
-        }
-        if (event.key === "Tab") {
-          event.preventDefault();
-          level1Input.selectedFilterIndex =
-            level1Input.selectedFilterIndex === 0 ? 1 : 0;
-          return;
-        }
-        if (
-          key === "a" ||
-          key === "d" ||
-          key === "q" ||
-          key === "e" ||
-          key === "w" ||
-          key === "s" ||
-          key === "arrowleft" ||
-          key === "arrowright" ||
-          key === "arrowup" ||
-          key === "arrowdown"
-        ) {
-          event.preventDefault();
-          level1Input.keysDown.add(key);
-          return;
-        }
+      if (key === "1") {
+        level1Input.selectedFilterIndex = 0;
+        return;
+      }
+      if (key === "2") {
+        level1Input.selectedFilterIndex = 1;
+        return;
+      }
+      if (event.key === "Tab") {
+        event.preventDefault();
+        level1Input.selectedFilterIndex =
+          level1Input.selectedFilterIndex === 0 ? 1 : 0;
+        return;
+      }
+      if (
+        key === "a" ||
+        key === "d" ||
+        key === "q" ||
+        key === "e" ||
+        key === "w" ||
+        key === "s" ||
+        key === "arrowleft" ||
+        key === "arrowright" ||
+        key === "arrowup" ||
+        key === "arrowdown"
+      ) {
+        event.preventDefault();
+        level1Input.keysDown.add(key);
+        return;
       }
 
       if (key === "c") transitionToState(GAME_STATES.LEVEL_COMPLETE);
@@ -1727,13 +1915,14 @@ function initGameUI() {
       gameState.current === GAME_STATES.LEVEL_COMPLETE ||
       gameState.current === GAME_STATES.GAME
     ) {
+      const nextLevelId = gameState.selectedLevelId + 1;
       if (
         key === "n" &&
         gameState.current === GAME_STATES.LEVEL_COMPLETE &&
-        gameState.selectedLevelId === 1 &&
-        isLevelUnlocked(2)
+        nextLevelId <= TOTAL_LEVELS &&
+        isLevelUnlocked(nextLevelId)
       ) {
-        transitionToState(GAME_STATES.PLAYING, { levelId: 2 });
+        transitionToState(GAME_STATES.PLAYING, { levelId: nextLevelId });
         return;
       }
       if (key === "r" || event.key === "Enter") {

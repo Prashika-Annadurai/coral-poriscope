@@ -56,47 +56,13 @@
         </div>
 
         <!-- Level Selection Sub-panel -->
-        <div id="levelsPanel" class="sub-panel" hidden>
+        <div id="levelsPanel" class="sub-panel sub-panel--levels" hidden>
           <div class="sub-panel__header">
             <h3 class="sub-panel__title">Level Selection</h3>
-            <p class="sub-panel__desc">Choose a reef sector to explore</p>
+            <p class="sub-panel__desc">Choose a reef sector to explore (8 Sectors)</p>
           </div>
 
-          <div class="level-grid">
-            <button
-              class="level-card"
-              type="button"
-              data-level-id="1"
-              data-level="Sunlit Lagoon"
-            >
-              <span class="level-card__header">
-                <span class="level-card__tag">Level 01</span>
-                <span class="level-card__status">Unlocked</span>
-              </span>
-              <strong class="level-card__name">Sunlit Lagoon</strong>
-              <span class="level-card__meta">
-                Glide through gentle cyan currents above shallow bioluminescent coral beds.
-              </span>
-            </button>
-
-            <button
-              class="level-card level-card--locked"
-              type="button"
-              data-level-id="2"
-              data-level="Abyssal Trench"
-              disabled
-              aria-disabled="true"
-            >
-              <span class="level-card__header">
-                <span class="level-card__tag">Level 02</span>
-                <span class="level-card__status">Locked</span>
-              </span>
-              <strong class="level-card__name">Abyssal Trench</strong>
-              <span class="level-card__meta">
-                Brave surging deep-sea eddies where luminous spores light the dark reef.
-              </span>
-            </button>
-          </div>
+          <div id="levelGrid" class="level-grid"></div>
 
           <p id="levelsHint" class="levels-hint">Complete Level 01 to unlock Level 02.</p>
 

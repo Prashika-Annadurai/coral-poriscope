@@ -247,6 +247,11 @@ body {
   width: min(640px, 100%);
 }
 
+.sub-panel--levels {
+  width: min(900px, 100%);
+  padding: clamp(16px, 2.5vw, 24px) clamp(14px, 2.6vw, 24px);
+}
+
 .menu-panel[hidden],
 .sub-panel[hidden] {
   display: none;
@@ -416,16 +421,16 @@ body {
 
 .level-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
 }
 
 .level-card {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 8px;
-  padding: 16px;
+  gap: 5px;
+  padding: 11px 12px;
   border-radius: 12px;
   border: 1px solid rgba(36, 230, 255, 0.25);
   background: linear-gradient(
@@ -498,14 +503,22 @@ body {
 }
 
 .level-card__name {
-  font-size: 1.02rem;
+  font-size: 0.94rem;
   font-weight: 600;
 }
 
+.level-card__difficulty {
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: rgba(140, 235, 255, 0.88);
+}
+
 .level-card__meta {
-  font-size: 0.8rem;
-  line-height: 1.45;
-  color: rgba(201, 236, 255, 0.75);
+  font-size: 0.74rem;
+  line-height: 1.38;
+  color: rgba(201, 236, 255, 0.74);
 }
 
 .levels-hint {
@@ -563,6 +576,12 @@ body {
 }
 
 /* Responsive adjustments for smaller screens */
+@media (max-width: 860px) {
+  .level-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 @media (max-width: 720px) {
   .game-shell {
     padding: 14px;
@@ -578,13 +597,15 @@ body {
     min-height: 420px;
   }
 
-  .level-grid {
-    grid-template-columns: 1fr;
-  }
-
   .guide-item {
     flex-direction: column;
     align-items: flex-start;
     gap: 6px;
+  }
+}
+
+@media (max-width: 520px) {
+  .level-grid {
+    grid-template-columns: 1fr;
   }
 }
