@@ -251,6 +251,7 @@ const gameState = {
   selectedLevel: LEVEL_CONFIGS[1].name,
   completedLevels: new Set(),
   transitionAlpha: 0,
+  screenAnimTime: 0,
   hoveredButtonId: null,
   failureReason: "",
 };
@@ -560,6 +561,7 @@ function transitionToState(nextState, options = {}) {
 
   gameState.current = nextState;
   gameState.transitionAlpha = 1;
+  gameState.screenAnimTime = 0;
   gameState.hoveredButtonId = null;
   level1Input.hoveredFilterIndex = null;
   level1Input.draggingFilterIndex = null;
@@ -710,36 +712,65 @@ function getActiveCanvasButtons() {
       const nextLevelId = gameState.selectedLevelId + 1;
       const hasNextLevel =
         nextLevelId <= TOTAL_LEVELS && isLevelUnlocked(nextLevelId);
+      if (hasNextLevel) {
+        return [
+          {
+            id: "nextLevel",
+            label: `Next Level (N)`,
+            x: 214,
+            y: 405,
+            width: 180,
+            height: 46,
+            primary: true,
+            onClick: () =>
+              transitionToState(GAME_STATES.PLAYING, { levelId: nextLevelId }),
+          },
+          {
+            id: "retryPlaying",
+            label: "Retry (R)",
+            x: 410,
+            y: 405,
+            width: 180,
+            height: 46,
+            primary: false,
+            onClick: () =>
+              transitionToState(GAME_STATES.PLAYING, {
+                levelId: gameState.selectedLevelId,
+              }),
+          },
+          {
+            id: "toMenu",
+            label: "Main Menu (M)",
+            x: 606,
+            y: 405,
+            width: 180,
+            height: 46,
+            primary: false,
+            onClick: () => transitionToState(GAME_STATES.MENU),
+          },
+        ];
+      }
       return [
-        hasNextLevel
-          ? {
-              id: "nextLevel",
-              label: `Next: Level ${String(nextLevelId).padStart(2, "0")} (N)`,
-              x: 295,
-              y: 390,
-              width: 195,
-              height: 48,
-              primary: true,
-              onClick: () =>
-                transitionToState(GAME_STATES.PLAYING, { levelId: nextLevelId }),
-            }
-          : {
-              id: "replayPlaying",
-              label: "Play Again (R)",
-              x: 295,
-              y: 390,
-              width: 195,
-              height: 48,
-              primary: true,
-              onClick: () => transitionToState(GAME_STATES.PLAYING),
-            },
+        {
+          id: "retryPlaying",
+          label: "Retry (R)",
+          x: 295,
+          y: 405,
+          width: 195,
+          height: 46,
+          primary: true,
+          onClick: () =>
+            transitionToState(GAME_STATES.PLAYING, {
+              levelId: gameState.selectedLevelId,
+            }),
+        },
         {
           id: "toMenu",
           label: "Main Menu (M)",
           x: 510,
-          y: 390,
+          y: 405,
           width: 195,
-          height: 48,
+          height: 46,
           primary: false,
           onClick: () => transitionToState(GAME_STATES.MENU),
         },
@@ -752,19 +783,22 @@ function getActiveCanvasButtons() {
           id: "retryPlaying",
           label: "Retry (R)",
           x: 295,
-          y: 390,
+          y: 405,
           width: 195,
-          height: 48,
+          height: 46,
           primary: true,
-          onClick: () => transitionToState(GAME_STATES.PLAYING),
+          onClick: () =>
+            transitionToState(GAME_STATES.PLAYING, {
+              levelId: gameState.selectedLevelId,
+            }),
         },
         {
           id: "toMenu",
           label: "Main Menu (M)",
           x: 510,
-          y: 390,
+          y: 405,
           width: 195,
-          height: 48,
+          height: 46,
           primary: false,
           onClick: () => transitionToState(GAME_STATES.MENU),
         },
@@ -1785,43 +1819,239 @@ function renderPlayingScreen(context, timeSeconds) {
 }
 
 /**
- * Renders the LEVEL-COMPLETE state canvas screen.
+ * Draws the animated bioluminescent LEVEL-COMPLETE screen.
  */
 function renderLevelCompleteScreen(context, timeSeconds) {
   drawOceanBackdrop(context);
   drawAmbientMotes(context, timeSeconds);
 
+  const animT = Math.min(1, gameState.screenAnimTime / 0.55);
+  const scale = 0.94 + 0.06 * (1 - (1 - animT) ** 3);
+  const levelConfig = getCurrentLevelConfig();
   const isFinale = gameState.selectedLevelId === TOTAL_LEVELS;
-  drawCanvasCard(context, {
-    kicker: isFinale
-      ? "FINAL SECTOR MASTERED • ATOLL HEART"
-      : `SECTOR CLEARED • ${gameState.selectedLevel.toUpperCase()}`,
-    title: isFinale ? "EXPEDITION COMPLETE" : "LEVEL-COMPLETE",
-    subtitle: isFinale
-      ? "All 8 reef sectors aligned and the Atoll Heart shines."
-      : "You navigated the bioluminescent reef current.",
-    accentColor: "#24e6ff",
-  });
+
+  // Expanding bioluminescent completion ripples
+  for (let i = 0; i < 3; i += 1) {
+    const phase = (timeSeconds * 0.45 + i * 0.33) % 1;
+    const radius = 60 + phase * 260;
+    context.save();
+    context.beginPath();
+    context.arc(CANVAS_WIDTH * 0.5, 235, radius, 0, Math.PI * 2);
+    context.strokeStyle = `rgba(36, 230, 255, ${(1 - phase) * 0.22})`;
+    context.lineWidth = 1.5;
+    context.stroke();
+    context.restore();
+  }
+
+  // Card container with entrance scale
+  const cardWidth = 640;
+  const cardHeight = 356;
+  const cardX = (CANVAS_WIDTH - cardWidth) * 0.5;
+  const cardY = 122;
+
+  context.save();
+  context.translate(CANVAS_WIDTH * 0.5, cardY + cardHeight * 0.5);
+  context.scale(scale, scale);
+  context.translate(-CANVAS_WIDTH * 0.5, -(cardY + cardHeight * 0.5));
+
+  traceRoundedRect(context, cardX, cardY, cardWidth, cardHeight, 18);
+  const grad = context.createLinearGradient(cardX, cardY, cardX, cardY + cardHeight);
+  grad.addColorStop(0, "rgba(8, 38, 72, 0.86)");
+  grad.addColorStop(1, "rgba(3, 15, 34, 0.94)");
+  context.fillStyle = grad;
+  context.shadowColor = "rgba(36, 230, 255, 0.38)";
+  context.shadowBlur = 32;
+  context.fill();
+
+  context.lineWidth = 1.5;
+  context.strokeStyle = "rgba(110, 242, 255, 0.45)";
+  context.stroke();
+  context.shadowBlur = 0;
+
+  // Rotating harmonic emblem + checkmark
+  const emblemX = CANVAS_WIDTH * 0.5;
+  const emblemY = cardY + 62;
+  context.save();
+  context.translate(emblemX, emblemY);
+  context.rotate(timeSeconds * 0.65);
+  context.strokeStyle = "#6df2ff";
+  context.lineWidth = 2;
+  context.shadowColor = "#24e6ff";
+  context.shadowBlur = 14;
+  for (let i = 0; i < 4; i += 1) {
+    const start = i * (Math.PI / 2) + 0.2;
+    context.beginPath();
+    context.arc(0, 0, 26, start, start + Math.PI / 2 - 0.4);
+    context.stroke();
+  }
+  context.restore();
+
+  context.save();
+  context.strokeStyle = "#9effeb";
+  context.lineWidth = 3;
+  context.lineCap = "round";
+  context.lineJoin = "round";
+  context.shadowColor = "#9effeb";
+  context.shadowBlur = 12;
+  context.beginPath();
+  context.moveTo(emblemX - 10, emblemY + 1);
+  context.lineTo(emblemX - 3, emblemY + 8);
+  context.lineTo(emblemX + 11, emblemY - 7);
+  context.stroke();
+  context.restore();
+
+  context.textAlign = "center";
+  context.fillStyle = "#24e6ff";
+  context.font = "600 12px 'Segoe UI', system-ui, sans-serif";
+  context.fillText(
+    isFinale
+      ? "ALL 8 SECTORS MASTERED • ATOLL HEART"
+      : `SECTOR ${String(levelConfig.id).padStart(2, "0")} CLEARED • ${levelConfig.name.toUpperCase()}`,
+    CANVAS_WIDTH * 0.5,
+    cardY + 116
+  );
+
+  context.fillStyle = "#d9f6ff";
+  context.shadowColor = "#24e6ff";
+  context.shadowBlur = 18;
+  context.font = "700 32px 'Segoe UI', system-ui, sans-serif";
+  context.fillText(
+    isFinale ? "EXPEDITION COMPLETE" : "LEVEL COMPLETE",
+    CANVAS_WIDTH * 0.5,
+    cardY + 158
+  );
+
+  context.shadowBlur = 0;
+  context.fillStyle = "rgba(201, 236, 255, 0.88)";
+  context.font = "400 15px 'Segoe UI', system-ui, sans-serif";
+  context.fillText(
+    isFinale
+      ? "All 8 reef sectors harmonized and the Atoll Heart shines!"
+      : `All ${levelConfig.mechanism.bridgeCount} bridge stress lines harmonized. Level ${String(levelConfig.id + 1).padStart(2, "0")} unlocked!`,
+    CANVAS_WIDTH * 0.5,
+    cardY + 198
+  );
+
+  context.fillStyle = "rgba(158, 255, 235, 0.82)";
+  context.font = "600 13px 'Segoe UI', system-ui, sans-serif";
+  context.fillText(
+    `BRIDGES: ${levelConfig.mechanism.bridgeCount} / ${levelConfig.mechanism.bridgeCount} • DIFFICULTY: ${levelConfig.difficulty.toUpperCase()}`,
+    CANVAS_WIDTH * 0.5,
+    cardY + 232
+  );
+  context.restore();
 
   drawCanvasButtons(context, getActiveCanvasButtons());
 }
 
 /**
- * Renders the GAME state canvas screen.
+ * Renders the animated GAME OVER / failure screen.
  */
 function renderGameScreen(context, timeSeconds) {
   drawOceanBackdrop(context);
   drawAmbientMotes(context, timeSeconds);
 
-  const hasFailure = Boolean(gameState.failureReason);
-  drawCanvasCard(context, {
-    kicker: `EXPEDITION STATUS • ${gameState.selectedLevel.toUpperCase()}`,
-    title: hasFailure ? "GAME OVER" : "GAME",
-    subtitle:
-      gameState.failureReason ||
-      "Current expedition concluded. Return or dive again.",
-    accentColor: hasFailure ? "#ff6b78" : "#4a9eff",
-  });
+  const animT = Math.min(1, gameState.screenAnimTime / 0.5);
+  const scale = 0.94 + 0.06 * (1 - (1 - animT) ** 3);
+  const levelConfig = getCurrentLevelConfig();
+  const pulse = 0.6 + 0.4 * Math.sin(timeSeconds * 4.2);
+
+  // Subtle pulsing warning vignette
+  const vignette = context.createRadialGradient(
+    CANVAS_WIDTH * 0.5,
+    CANVAS_HEIGHT * 0.5,
+    180,
+    CANVAS_WIDTH * 0.5,
+    CANVAS_HEIGHT * 0.5,
+    560
+  );
+  vignette.addColorStop(0, "rgba(255, 94, 108, 0)");
+  vignette.addColorStop(1, `rgba(255, 72, 92, ${0.14 * pulse})`);
+  context.fillStyle = vignette;
+  context.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+
+  const cardWidth = 600;
+  const cardHeight = 356;
+  const cardX = (CANVAS_WIDTH - cardWidth) * 0.5;
+  const cardY = 122;
+
+  context.save();
+  context.translate(CANVAS_WIDTH * 0.5, cardY + cardHeight * 0.5);
+  context.scale(scale, scale);
+  context.translate(-CANVAS_WIDTH * 0.5, -(cardY + cardHeight * 0.5));
+
+  traceRoundedRect(context, cardX, cardY, cardWidth, cardHeight, 18);
+  const grad = context.createLinearGradient(cardX, cardY, cardX, cardY + cardHeight);
+  grad.addColorStop(0, "rgba(28, 18, 42, 0.88)");
+  grad.addColorStop(1, "rgba(6, 12, 28, 0.95)");
+  context.fillStyle = grad;
+  context.shadowColor = `rgba(255, 94, 108, ${0.32 * pulse})`;
+  context.shadowBlur = 28;
+  context.fill();
+
+  context.lineWidth = 1.5;
+  context.strokeStyle = `rgba(255, 118, 130, ${0.35 + 0.2 * pulse})`;
+  context.stroke();
+  context.shadowBlur = 0;
+
+  // Pulsing warning emblem with X
+  const emblemX = CANVAS_WIDTH * 0.5;
+  const emblemY = cardY + 62;
+  context.save();
+  context.beginPath();
+  context.arc(emblemX, emblemY, 26, 0, Math.PI * 2);
+  context.strokeStyle = `rgba(255, 110, 124, ${0.55 + 0.35 * pulse})`;
+  context.lineWidth = 2;
+  context.setLineDash([6, 5]);
+  context.stroke();
+  context.setLineDash([]);
+
+  context.strokeStyle = "#ff8590";
+  context.lineWidth = 3;
+  context.lineCap = "round";
+  context.shadowColor = "#ff5e6c";
+  context.shadowBlur = 12;
+  context.beginPath();
+  context.moveTo(emblemX - 9, emblemY - 9);
+  context.lineTo(emblemX + 9, emblemY + 9);
+  context.moveTo(emblemX + 9, emblemY - 9);
+  context.lineTo(emblemX - 9, emblemY + 9);
+  context.stroke();
+  context.restore();
+
+  context.textAlign = "center";
+  context.fillStyle = "#ff8a95";
+  context.font = "600 12px 'Segoe UI', system-ui, sans-serif";
+  context.fillText(
+    `SECTOR ${String(levelConfig.id).padStart(2, "0")} • ${levelConfig.name.toUpperCase()}`,
+    CANVAS_WIDTH * 0.5,
+    cardY + 116
+  );
+
+  context.fillStyle = "#ffe6e8";
+  context.shadowColor = "#ff5e6c";
+  context.shadowBlur = 16;
+  context.font = "700 32px 'Segoe UI', system-ui, sans-serif";
+  context.fillText("GAME OVER", CANVAS_WIDTH * 0.5, cardY + 158);
+
+  context.shadowBlur = 0;
+  context.fillStyle = "rgba(255, 224, 228, 0.88)";
+  context.font = "400 15px 'Segoe UI', system-ui, sans-serif";
+  context.fillText(
+    gameState.failureReason ||
+      "The expedition ended before all bridge stress lines aligned.",
+    CANVAS_WIDTH * 0.5,
+    cardY + 202
+  );
+
+  context.fillStyle = "rgba(184, 214, 240, 0.72)";
+  context.font = "600 13px 'Segoe UI', system-ui, sans-serif";
+  context.fillText(
+    `BRIDGES COMPLETED: ${level1Progress.completedCount} / ${levelConfig.mechanism.bridgeCount}`,
+    CANVAS_WIDTH * 0.5,
+    cardY + 234
+  );
+  context.restore();
 
   drawCanvasButtons(context, getActiveCanvasButtons());
 }
@@ -2100,6 +2330,7 @@ function render(timestamp = 0) {
     ? Math.min(0.05, (timestamp - level1Input.lastTimestamp) * 0.001)
     : 0.016;
   level1Input.lastTimestamp = timestamp;
+  gameState.screenAnimTime += dt;
 
   updateLevel1Filters(dt, timeSeconds);
 
