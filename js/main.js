@@ -21,9 +21,16 @@ const ctx = canvas.getContext("2d");
 canvas.width = CANVAS_WIDTH;
 canvas.height = CANVAS_HEIGHT;
 
+const LEVELS = Object.freeze({
+  1: { id: 1, name: "Sunlit Lagoon" },
+  2: { id: 2, name: "Abyssal Trench" },
+});
+
 const gameState = {
   current: GAME_STATES.MENU,
-  selectedLevel: "Sunlit Lagoon",
+  selectedLevelId: 1,
+  selectedLevel: LEVELS[1].name,
+  completedLevels: new Set(),
   transitionAlpha: 0,
   hoveredButtonId: null,
 };
@@ -46,11 +53,46 @@ const mainPanel = document.querySelector(".menu-panel");
 const levelsPanel = document.getElementById("levelsPanel");
 const howToPlayPanel = document.getElementById("howToPlayPanel");
 const menuStatus = document.getElementById("menuStatus");
+const levelsHint = document.getElementById("levelsHint");
+
+function isLevelUnlocked(levelId) {
+  return levelId === 1 || gameState.completedLevels.has(levelId - 1);
+}
+
+function syncLevelCards() {
+  const levelCards = document.querySelectorAll(".level-card");
+  levelCards.forEach((card) => {
+    const levelId = Number(card.dataset.levelId);
+    const unlocked = isLevelUnlocked(levelId);
+    const statusBadge = card.querySelector(".level-card__status");
+
+    card.disabled = !unlocked;
+    card.setAttribute("aria-disabled", String(!unlocked));
+    card.classList.toggle("level-card--locked", !unlocked);
+
+    if (statusBadge) {
+      if (gameState.completedLevels.has(levelId)) {
+        statusBadge.textContent = "Completed";
+      } else {
+        statusBadge.textContent = unlocked ? "Unlocked" : "Locked";
+      }
+    }
+  });
+
+  if (levelsHint) {
+    levelsHint.textContent = isLevelUnlocked(2)
+      ? "All reef sectors unlocked."
+      : "Complete Level 01 to unlock Level 02.";
+  }
+}
 
 function showMenuSubPanel(panelToShow) {
   mainPanel.hidden = panelToShow !== mainPanel;
   levelsPanel.hidden = panelToShow !== levelsPanel;
   howToPlayPanel.hidden = panelToShow !== howToPlayPanel;
+  if (panelToShow === levelsPanel) {
+    syncLevelCards();
+  }
 }
 
 /**
@@ -62,12 +104,23 @@ function transitionToState(nextState, options = {}) {
     throw new Error(`Invalid game state: ${nextState}`);
   }
 
-  if (options.level) {
+  if (options.levelId !== undefined) {
+    const level = LEVELS[options.levelId];
+    if (level && isLevelUnlocked(level.id)) {
+      gameState.selectedLevelId = level.id;
+      gameState.selectedLevel = level.name;
+    }
+  } else if (options.level) {
     gameState.selectedLevel = options.level;
   }
 
   if (gameState.current === nextState && !options.force) {
     return;
+  }
+
+  if (nextState === GAME_STATES.LEVEL_COMPLETE) {
+    gameState.completedLevels.add(gameState.selectedLevelId);
+    syncLevelCards();
   }
 
   gameState.current = nextState;
@@ -213,18 +266,32 @@ function getActiveCanvasButtons() {
         },
       ];
 
-    case GAME_STATES.LEVEL_COMPLETE:
+    case GAME_STATES.LEVEL_COMPLETE: {
+      const hasNextLevel =
+        gameState.selectedLevelId === 1 && isLevelUnlocked(2);
       return [
-        {
-          id: "replayPlaying",
-          label: "Play Again (R)",
-          x: 295,
-          y: 390,
-          width: 195,
-          height: 48,
-          primary: true,
-          onClick: () => transitionToState(GAME_STATES.PLAYING),
-        },
+        hasNextLevel
+          ? {
+              id: "nextLevel",
+              label: "Next Level (N)",
+              x: 295,
+              y: 390,
+              width: 195,
+              height: 48,
+              primary: true,
+              onClick: () =>
+                transitionToState(GAME_STATES.PLAYING, { levelId: 2 }),
+            }
+          : {
+              id: "replayPlaying",
+              label: "Play Again (R)",
+              x: 295,
+              y: 390,
+              width: 195,
+              height: 48,
+              primary: true,
+              onClick: () => transitionToState(GAME_STATES.PLAYING),
+            },
         {
           id: "toMenu",
           label: "Main Menu (M)",
@@ -236,6 +303,7 @@ function getActiveCanvasButtons() {
           onClick: () => transitionToState(GAME_STATES.MENU),
         },
       ];
+    }
 
     case GAME_STATES.GAME:
       return [
@@ -549,8 +617,11 @@ function initGameUI() {
 
   levelCards.forEach((card) => {
     card.addEventListener("click", () => {
-      const levelName = card.dataset.level;
-      transitionToState(GAME_STATES.PLAYING, { level: levelName });
+      const levelId = Number(card.dataset.levelId);
+      if (!isLevelUnlocked(levelId)) {
+        return;
+      }
+      transitionToState(GAME_STATES.PLAYING, { levelId });
     });
   });
 
@@ -596,6 +667,15 @@ function initGameUI() {
       gameState.current === GAME_STATES.LEVEL_COMPLETE ||
       gameState.current === GAME_STATES.GAME
     ) {
+      if (
+        key === "n" &&
+        gameState.current === GAME_STATES.LEVEL_COMPLETE &&
+        gameState.selectedLevelId === 1 &&
+        isLevelUnlocked(2)
+      ) {
+        transitionToState(GAME_STATES.PLAYING, { levelId: 2 });
+        return;
+      }
       if (key === "r" || event.key === "Enter") {
         transitionToState(GAME_STATES.PLAYING);
       }

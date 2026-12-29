@@ -416,16 +416,16 @@ body {
 
 .level-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
 }
 
 .level-card {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 6px;
-  padding: 14px;
+  gap: 8px;
+  padding: 16px;
   border-radius: 12px;
   border: 1px solid rgba(36, 230, 255, 0.25);
   background: linear-gradient(
@@ -440,15 +440,36 @@ body {
   transition:
     transform 0.26s cubic-bezier(0.22, 1, 0.36, 1),
     border-color 0.26s ease,
-    box-shadow 0.26s ease;
+    box-shadow 0.26s ease,
+    opacity 0.26s ease;
 }
 
-.level-card:hover,
-.level-card:focus-visible {
+.level-card:not(:disabled):hover,
+.level-card:not(:disabled):focus-visible {
   outline: none;
   transform: translateY(-3px);
   border-color: rgba(36, 230, 255, 0.82);
   box-shadow: 0 0 20px rgba(36, 230, 255, 0.3);
+}
+
+.level-card--locked,
+.level-card:disabled {
+  opacity: 0.56;
+  cursor: not-allowed;
+  border-color: rgba(120, 165, 210, 0.22);
+  background: linear-gradient(
+    180deg,
+    rgba(8, 26, 48, 0.65) 0%,
+    rgba(3, 12, 26, 0.84) 100%
+  );
+}
+
+.level-card__header {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
 }
 
 .level-card__tag {
@@ -458,14 +479,40 @@ body {
   color: var(--glow-cyan);
 }
 
+.level-card__status {
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  padding: 3px 8px;
+  border-radius: 999px;
+  color: var(--glow-cyan);
+  background: rgba(36, 230, 255, 0.12);
+  border: 1px solid rgba(36, 230, 255, 0.32);
+}
+
+.level-card--locked .level-card__status {
+  color: rgba(182, 212, 238, 0.8);
+  background: rgba(120, 165, 210, 0.12);
+  border-color: rgba(120, 165, 210, 0.28);
+}
+
 .level-card__name {
-  font-size: 0.98rem;
+  font-size: 1.02rem;
   font-weight: 600;
 }
 
 .level-card__meta {
-  font-size: 0.78rem;
-  color: rgba(201, 236, 255, 0.72);
+  font-size: 0.8rem;
+  line-height: 1.45;
+  color: rgba(201, 236, 255, 0.75);
+}
+
+.levels-hint {
+  margin-top: 12px;
+  font-size: 0.8rem;
+  color: rgba(176, 222, 248, 0.78);
+  letter-spacing: 0.03em;
 }
 
 .guide-list {

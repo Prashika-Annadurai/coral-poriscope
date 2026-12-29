@@ -55,7 +55,7 @@
           <p id="menuStatus" class="menu-status" role="status" aria-live="polite"></p>
         </div>
 
-        <!-- Level Selection Sub-panel (UI preview only) -->
+        <!-- Level Selection Sub-panel -->
         <div id="levelsPanel" class="sub-panel" hidden>
           <div class="sub-panel__header">
             <h3 class="sub-panel__title">Level Selection</h3>
@@ -63,22 +63,42 @@
           </div>
 
           <div class="level-grid">
-            <button class="level-card" type="button" data-level="Sunlit Lagoon">
-              <span class="level-card__tag">Sector 01</span>
+            <button
+              class="level-card"
+              type="button"
+              data-level-id="1"
+              data-level="Sunlit Lagoon"
+            >
+              <span class="level-card__header">
+                <span class="level-card__tag">Level 01</span>
+                <span class="level-card__status">Unlocked</span>
+              </span>
               <strong class="level-card__name">Sunlit Lagoon</strong>
-              <span class="level-card__meta">Calm currents &bull; Shallow coral</span>
+              <span class="level-card__meta">
+                Glide through gentle cyan currents above shallow bioluminescent coral beds.
+              </span>
             </button>
-            <button class="level-card" type="button" data-level="Luminous Trench">
-              <span class="level-card__tag">Sector 02</span>
-              <strong class="level-card__name">Luminous Trench</strong>
-              <span class="level-card__meta">Drifting spores &bull; Mid-depth</span>
-            </button>
-            <button class="level-card" type="button" data-level="Abyssal Atoll">
-              <span class="level-card__tag">Sector 03</span>
-              <strong class="level-card__name">Abyssal Atoll</strong>
-              <span class="level-card__meta">Strong currents &bull; Deep reef</span>
+
+            <button
+              class="level-card level-card--locked"
+              type="button"
+              data-level-id="2"
+              data-level="Abyssal Trench"
+              disabled
+              aria-disabled="true"
+            >
+              <span class="level-card__header">
+                <span class="level-card__tag">Level 02</span>
+                <span class="level-card__status">Locked</span>
+              </span>
+              <strong class="level-card__name">Abyssal Trench</strong>
+              <span class="level-card__meta">
+                Brave surging deep-sea eddies where luminous spores light the dark reef.
+              </span>
             </button>
           </div>
+
+          <p id="levelsHint" class="levels-hint">Complete Level 01 to unlock Level 02.</p>
 
           <button class="menu-btn menu-btn--back" type="button" data-back>
             <span class="menu-btn__label">Back to Menu</span>
