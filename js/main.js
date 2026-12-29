@@ -551,47 +551,150 @@ function launchLevelWithTutorialCheck(levelId) {
 
 const ambientAudio = {
   ctx: null,
-  gain: null,
+  musicGain: null,
+  sfxGain: null,
   enabled: false,
+  lastWarningTime: 0,
 };
+
+function ensureAudioContext() {
+  const AudioCtx = window.AudioContext || window.webkitAudioContext;
+  if (!AudioCtx) return null;
+
+  if (!ambientAudio.ctx) {
+    const ctxAudio = new AudioCtx();
+    ambientAudio.ctx = ctxAudio;
+
+    const musicGain = ctxAudio.createGain();
+    musicGain.gain.value = 0;
+    musicGain.connect(ctxAudio.destination);
+
+    const sfxGain = ctxAudio.createGain();
+    sfxGain.gain.value = 0.14;
+    sfxGain.connect(ctxAudio.destination);
+
+    // Warm underwater ambient pad with low-pass filter and slow LFO sweep
+    const filter = ctxAudio.createBiquadFilter();
+    filter.type = "lowpass";
+    filter.frequency.value = 360;
+    filter.Q.value = 1.8;
+    filter.connect(musicGain);
+
+    const lfo = ctxAudio.createOscillator();
+    const lfoGain = ctxAudio.createGain();
+    lfo.frequency.value = 0.16;
+    lfoGain.gain.value = 120;
+    lfo.connect(lfoGain);
+    lfoGain.connect(filter.frequency);
+    lfo.start();
+
+    [
+      { freq: 110, type: "sine" },
+      { freq: 164.81, type: "triangle" },
+      { freq: 220, type: "sine" },
+    ].forEach(({ freq, type }) => {
+      const osc = ctxAudio.createOscillator();
+      osc.type = type;
+      osc.frequency.value = freq;
+      osc.connect(filter);
+      osc.start();
+    });
+
+    ambientAudio.musicGain = musicGain;
+    ambientAudio.sfxGain = sfxGain;
+  } else if (ambientAudio.ctx.state === "suspended") {
+    ambientAudio.ctx.resume();
+  }
+
+  return ambientAudio.ctx;
+}
+
+function playTone(freq, duration, { type = "sine", volume = 0.25, slideTo = null, delay = 0 } = {}) {
+  if (!ambientAudio.enabled) return;
+  const ctxAudio = ensureAudioContext();
+  if (!ctxAudio || !ambientAudio.sfxGain) return;
+
+  const now = ctxAudio.currentTime + delay;
+  const osc = ctxAudio.createOscillator();
+  const gain = ctxAudio.createGain();
+  osc.type = type;
+  osc.frequency.setValueAtTime(freq, now);
+  if (slideTo) {
+    osc.frequency.exponentialRampToValueAtTime(slideTo, now + duration);
+  }
+
+  gain.gain.setValueAtTime(0.001, now);
+  gain.gain.linearRampToValueAtTime(volume, now + 0.02);
+  gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+
+  osc.connect(gain);
+  gain.connect(ambientAudio.sfxGain);
+  osc.start(now);
+  osc.stop(now + duration + 0.02);
+}
+
+function playAlignChime() {
+  playTone(523.25, 0.26, { type: "sine", volume: 0.22 });
+  playTone(783.99, 0.34, { type: "triangle", volume: 0.16, delay: 0.06 });
+}
+
+function playBridgeCompleteSfx() {
+  playTone(587.33, 0.24, { type: "sine", volume: 0.22 });
+  playTone(880, 0.36, { type: "sine", volume: 0.18, delay: 0.08 });
+}
+
+function playCrystalWarningSfx(timeSeconds) {
+  if (timeSeconds - ambientAudio.lastWarningTime < 0.9) return;
+  ambientAudio.lastWarningTime = timeSeconds;
+  playTone(240, 0.18, { type: "triangle", volume: 0.14, slideTo: 190 });
+}
+
+function playCollisionSfx() {
+  playTone(170, 0.35, { type: "sawtooth", volume: 0.24, slideTo: 52 });
+  playTone(420, 0.22, { type: "triangle", volume: 0.16, slideTo: 130, delay: 0.03 });
+}
+
+function playLevelCompleteSfx() {
+  [523.25, 659.25, 783.99, 1046.5].forEach((freq, i) => {
+    playTone(freq, 0.36, { type: "sine", volume: 0.2, delay: i * 0.09 });
+  });
+}
 
 function toggleAmbientMusic(buttonEl) {
   if (!ambientAudio.enabled) {
-    const AudioCtx = window.AudioContext || window.webkitAudioContext;
-    if (AudioCtx) {
-      if (!ambientAudio.ctx) {
-        ambientAudio.ctx = new AudioCtx();
-        const masterGain = ambientAudio.ctx.createGain();
-        masterGain.gain.value = 0.04;
-        masterGain.connect(ambientAudio.ctx.destination);
-
-        const osc1 = ambientAudio.ctx.createOscillator();
-        const osc2 = ambientAudio.ctx.createOscillator();
-        osc1.type = "sine";
-        osc2.type = "triangle";
-        osc1.frequency.value = 110;
-        osc2.frequency.value = 164.81;
-        osc1.connect(masterGain);
-        osc2.connect(masterGain);
-        osc1.start();
-        osc2.start();
-        ambientAudio.gain = masterGain;
-      } else if (ambientAudio.ctx.state === "suspended") {
-        ambientAudio.ctx.resume();
-      }
-      ambientAudio.gain.gain.value = 0.04;
+    ensureAudioContext();
+    if (ambientAudio.musicGain) {
+      ambientAudio.musicGain.gain.value = 0.055;
     }
     ambientAudio.enabled = true;
   } else {
-    if (ambientAudio.gain) {
-      ambientAudio.gain.gain.value = 0;
+    if (ambientAudio.musicGain) {
+      ambientAudio.musicGain.gain.value = 0;
     }
     ambientAudio.enabled = false;
   }
 
-  if (buttonEl) {
-    buttonEl.textContent = ambientAudio.enabled ? "Music: On" : "Music: Off";
+  const label = ambientAudio.enabled ? "Sound: On" : "Sound: Off";
+  const menuBtn = buttonEl || document.getElementById("btnMusicToggle");
+  if (menuBtn) {
+    menuBtn.textContent = label;
   }
+}
+
+const vfxState = {
+  alignBursts: [],
+  instabilitySparks: [],
+  collisionParticles: [],
+  collisionShockwave: null,
+  prevNodeAligned: [],
+};
+
+function resetVfxState() {
+  vfxState.alignBursts = [];
+  vfxState.instabilitySparks = [];
+  vfxState.collisionParticles = [];
+  vfxState.collisionShockwave = null;
+  vfxState.prevNodeAligned = Array(getActivePolariscopes().length).fill(false);
 }
 
 /**
@@ -620,6 +723,7 @@ function transitionToState(nextState, options = {}) {
   if (nextState === GAME_STATES.PLAYING) {
     gameState.failureReason = "";
     resetLevel1State();
+    resetVfxState();
   } else if (nextState === GAME_STATES.MENU) {
     gameState.failureReason = "";
   }
@@ -627,6 +731,7 @@ function transitionToState(nextState, options = {}) {
   if (nextState === GAME_STATES.LEVEL_COMPLETE) {
     gameState.completedLevels.add(gameState.selectedLevelId);
     syncLevelCards();
+    playLevelCompleteSfx();
   }
 
   gameState.current = nextState;
@@ -749,9 +854,9 @@ function getActiveCanvasButtons() {
         {
           id: "toLevelComplete",
           label: "Complete Level (C)",
-          x: 205,
+          x: 118,
           y: 500,
-          width: 190,
+          width: 180,
           height: 44,
           primary: true,
           onClick: () => transitionToState(GAME_STATES.LEVEL_COMPLETE),
@@ -759,7 +864,7 @@ function getActiveCanvasButtons() {
         {
           id: "toGame",
           label: "Game Screen (G)",
-          x: 415,
+          x: 314,
           y: 500,
           width: 170,
           height: 44,
@@ -769,12 +874,22 @@ function getActiveCanvasButtons() {
         {
           id: "toMenu",
           label: "Main Menu (Esc)",
-          x: 605,
+          x: 500,
+          y: 500,
+          width: 176,
+          height: 44,
+          primary: false,
+          onClick: () => transitionToState(GAME_STATES.MENU),
+        },
+        {
+          id: "toggleSound",
+          label: ambientAudio.enabled ? "Sound: On (V)" : "Sound: Off (V)",
+          x: 692,
           y: 500,
           width: 190,
           height: 44,
           primary: false,
-          onClick: () => transitionToState(GAME_STATES.MENU),
+          onClick: () => toggleAmbientMusic(),
         },
       ];
 
@@ -1886,6 +2001,136 @@ function drawContextualHintBanner(context, hint) {
   context.restore();
 }
 
+function updateVfx(dt, timeSeconds) {
+  const { nodeAligned } = getLevel1AlignmentState();
+  const nodes = getActivePolariscopes();
+
+  nodeAligned.forEach((aligned, idx) => {
+    const wasAligned = vfxState.prevNodeAligned[idx];
+    if (aligned && !wasAligned && nodes[idx]) {
+      playAlignChime();
+      vfxState.alignBursts.push({
+        x: nodes[idx].x,
+        y: nodes[idx].y,
+        progress: 0,
+      });
+    }
+    vfxState.prevNodeAligned[idx] = aligned;
+  });
+
+  for (let i = vfxState.alignBursts.length - 1; i >= 0; i -= 1) {
+    vfxState.alignBursts[i].progress += dt * 1.65;
+    if (vfxState.alignBursts[i].progress >= 1) {
+      vfxState.alignBursts.splice(i, 1);
+    }
+  }
+
+  // Instability sparks when crystal is drifting into the danger zone
+  const stability = getCrystalStabilityRatio();
+  if (stability < 0.38) {
+    playCrystalWarningSfx(timeSeconds);
+    if (Math.random() < 0.45) {
+      const crystal = getCrystalWorldBounds();
+      vfxState.instabilitySparks.push({
+        x: crystal.x + (Math.random() - 0.5) * 16,
+        y: crystal.y + (Math.random() - 0.5) * 10,
+        vx: (Math.random() - 0.5) * 32,
+        vy: -24 - Math.random() * 28,
+        life: 1,
+      });
+    }
+  }
+
+  for (let i = vfxState.instabilitySparks.length - 1; i >= 0; i -= 1) {
+    const s = vfxState.instabilitySparks[i];
+    s.x += s.vx * dt;
+    s.y += s.vy * dt;
+    s.life -= dt * 1.8;
+    if (s.life <= 0) {
+      vfxState.instabilitySparks.splice(i, 1);
+    }
+  }
+}
+
+function drawGameplayVfx(context) {
+  // Glowing alignment burst rings + sparkles
+  for (const burst of vfxState.alignBursts) {
+    const p = burst.progress;
+    const alpha = 1 - p;
+    const radius = 22 + p * 34;
+
+    context.save();
+    context.beginPath();
+    context.arc(burst.x, burst.y, radius, 0, Math.PI * 2);
+    context.strokeStyle = `rgba(158, 255, 235, ${alpha * 0.85})`;
+    context.lineWidth = 2.5 * (1 - p * 0.5);
+    context.shadowColor = "#24e6ff";
+    context.shadowBlur = 16;
+    context.stroke();
+
+    for (let i = 0; i < 6; i += 1) {
+      const ang = (i * Math.PI) / 3 + p * 0.6;
+      const sx = burst.x + Math.cos(ang) * (18 + p * 30);
+      const sy = burst.y + Math.sin(ang) * (18 + p * 30);
+      context.beginPath();
+      context.arc(sx, sy, 2.4 * (1 - p * 0.6), 0, Math.PI * 2);
+      context.fillStyle = `rgba(217, 255, 248, ${alpha})`;
+      context.fill();
+    }
+    context.restore();
+  }
+
+  // Crystal instability sparks
+  for (const spark of vfxState.instabilitySparks) {
+    context.save();
+    context.beginPath();
+    context.arc(spark.x, spark.y, 2.2 * spark.life, 0, Math.PI * 2);
+    context.fillStyle = `rgba(255, 110, 124, ${spark.life * 0.9})`;
+    context.shadowColor = "#ff5e6c";
+    context.shadowBlur = 10;
+    context.fill();
+    context.restore();
+  }
+}
+
+function drawCollisionVfx(context, dt) {
+  if (vfxState.collisionShockwave) {
+    const sw = vfxState.collisionShockwave;
+    sw.progress = Math.min(1, sw.progress + dt * 1.4);
+    if (sw.progress < 1) {
+      context.save();
+      context.beginPath();
+      context.arc(sw.x, sw.y, 16 + sw.progress * 110, 0, Math.PI * 2);
+      context.strokeStyle = `rgba(255, 110, 124, ${(1 - sw.progress) * 0.85})`;
+      context.lineWidth = 3;
+      context.shadowColor = "#ff5e6c";
+      context.shadowBlur = 18;
+      context.stroke();
+      context.restore();
+    }
+  }
+
+  for (let i = vfxState.collisionParticles.length - 1; i >= 0; i -= 1) {
+    const p = vfxState.collisionParticles[i];
+    p.x += p.vx * dt;
+    p.y += p.vy * dt;
+    p.vy += 120 * dt;
+    p.life -= dt * 0.95;
+    if (p.life <= 0) {
+      vfxState.collisionParticles.splice(i, 1);
+      continue;
+    }
+    context.save();
+    context.beginPath();
+    context.arc(p.x, p.y, p.size * p.life, 0, Math.PI * 2);
+    context.fillStyle = `rgba(255, 150, 158, ${p.life * 0.9})`;
+    context.shadowColor = "#ff5e6c";
+    context.shadowBlur = 12;
+    context.fill();
+    context.restore();
+  }
+}
+
 /**
  * Renders the complete single-screen reef environment for the active level.
  */
@@ -1919,6 +2164,7 @@ function drawLevel1ReefEnvironment(context, timeSeconds, alignment, levelConfig)
     );
   });
   drawCalcifyingTideBarriers(context, timeSeconds);
+  drawGameplayVfx(context);
 
   const hint = getContextualHint(levelConfig, alignment);
   drawGuidanceHighlights(context, timeSeconds, hint);
@@ -2082,6 +2328,7 @@ function renderPlayingScreen(context, timeSeconds) {
   context.restore();
 
   drawCanvasButtons(context, getActiveCanvasButtons());
+  drawCollisionVfx(context, 0.016);
 }
 
 /**
@@ -2208,6 +2455,7 @@ function renderLevelCompleteScreen(context, timeSeconds) {
   context.restore();
 
   drawCanvasButtons(context, getActiveCanvasButtons());
+  drawCollisionVfx(context, 0.016);
 }
 
 /**
@@ -2320,6 +2568,7 @@ function renderGameScreen(context, timeSeconds) {
   context.restore();
 
   drawCanvasButtons(context, getActiveCanvasButtons());
+  drawCollisionVfx(context, 0.016);
 }
 
 /**
@@ -2363,6 +2612,7 @@ function updateLevel1Filters(dt, timeSeconds) {
 
   updateTiltingBeamAndCrystals(dt, timeSeconds);
   updateBridgeShifts(dt);
+  updateVfx(dt, timeSeconds);
   if (checkLevelCollisions()) {
     return;
   }
@@ -2390,6 +2640,21 @@ function circleIntersectsRect(cx, cy, radius, rect) {
 }
 
 function triggerLevelFailure(reason) {
+  const crystal = getCrystalWorldBounds();
+  vfxState.collisionShockwave = { x: crystal.x, y: crystal.y, progress: 0 };
+  vfxState.collisionParticles = Array.from({ length: 24 }, (_, i) => {
+    const ang = (i / 24) * Math.PI * 2 + Math.random() * 0.25;
+    const speed = 70 + Math.random() * 140;
+    return {
+      x: crystal.x,
+      y: crystal.y,
+      vx: Math.cos(ang) * speed,
+      vy: Math.sin(ang) * speed - 40,
+      size: 2.5 + Math.random() * 2.5,
+      life: 1,
+    };
+  });
+  playCollisionSfx();
   gameState.failureReason = reason;
   transitionToState(GAME_STATES.GAME, { force: true });
 }
@@ -2544,6 +2809,7 @@ function updateLevel1Progress(dt) {
         );
         if (level1Progress.bridgeCharge[i] >= 1) {
           level1Progress.bridgeCompleted[i] = true;
+          playBridgeCompleteSfx();
         }
       } else {
         level1Progress.bridgeCharge[i] = Math.max(
@@ -2561,6 +2827,7 @@ function updateLevel1Progress(dt) {
       );
       if (level1Progress.bridgeCharge[nextIndex] >= 1) {
         level1Progress.bridgeCompleted[nextIndex] = true;
+        playBridgeCompleteSfx();
       }
     }
   } else {
@@ -2899,6 +3166,11 @@ function initGameUI() {
 
     if (event.key === "Escape" || key === "m") {
       transitionToState(GAME_STATES.MENU);
+      return;
+    }
+
+    if (key === "v") {
+      toggleAmbientMusic();
       return;
     }
 
